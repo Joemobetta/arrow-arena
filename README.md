@@ -10,8 +10,8 @@ Open the page, type a name, pick an archer and a perk, and play. Bots fill the a
 
 ## Play now
 
+- Permanent public URL: **https://arrow-arena-us34.onrender.com** (hosted on Render, free plan; see ["Deploy on Render"](#deploy-on-render-permanent-public-url) below to change or redeploy it)
 - Repo: **https://github.com/Joemobetta/arrow-arena**
-- Permanent public URL: deploy it once with the one-click Render blueprint in ["Deploy on Render"](#deploy-on-render-permanent-public-url) below. It takes about 2 minutes and the free plan is enough.
 - Preview link from the build session (private, opens for the owner): **https://pv-5b4d94f9a464-agent37-b5257302-d834-4741-8ff0-cd41e2004d39.freebuff.site/**
 - Fastest way to play anywhere: run it on your own machine with one command (see "Run it locally" below).
 
@@ -20,7 +20,7 @@ Open the page, type a name, pick an archer and a perk, and play. Bots fill the a
 The game needs a Node server (for the room server and state sync), so a plain static page cannot host it.
 
 - The preview link above points to the preview server on the build machine. It works while that machine runs and needs the owner to be signed in to Freebuff. It is not permanent.
-- Render (below) hosts the same server at a permanent HTTPS address and supports WebSockets. Every push to `main` redeploys it.
+- Render hosts the same server at a permanent HTTPS address (https://arrow-arena-us34.onrender.com) and supports WebSockets. See "Deploy on Render" for how to redeploy it or make your own copy.
 - Or run it on your own machine with one command (see "Run it locally").
 
 ## Screenshots from real play
@@ -132,9 +132,21 @@ PORT=8080 npm start  # or pick another port
 
 ## Deploy on Render (permanent public URL)
 
-Arrow Arena is one Node web service: the same Express app serves the built game and the Colyseus WebSocket on one port. [Render](https://render.com) hosts that with a permanent HTTPS address, supports WebSockets, and deploys again on every push to `main`. The repo ships a `render.yaml` blueprint, so the setup is short.
+Arrow Arena is one Node web service: the same Express app serves the built game and the Colyseus WebSocket on one port. [Render](https://render.com) hosts that with a permanent HTTPS address, supports WebSockets, and deploys again from the dashboard or the API. The repo ships a `render.yaml` blueprint, so the setup is short.
 
-### One-click deploy (recommended)
+**The live site:** https://arrow-arena-us34.onrender.com. It runs on the Render free plan (region Oregon, runtime Node, service name `arrow-arena`, service ID `srv-dcnfl4avcj2c73dipuo0`, dashboard: https://dashboard.render.com/web/srv-dcnfl4avcj2c73dipuo0). It was made through the Render API from the public repository URL, with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm install --include=dev && npm run build` |
+| Start command | `npm start` |
+| Health check path | `/health` |
+| Environment variables | `NODE_VERSION=20`, `NODE_ENV=production` |
+| Branch | `main` |
+
+A service made from a public repository URL does not auto-deploy from Git pushes (see "Redeploy after a change" below).
+
+### Make your own copy with one click (recommended for a new setup)
 
 1. Open **https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena** (or click the "Deploy to Render" button at the top of this README).
 2. Sign in to Render. Signing in with GitHub is easiest. If Render asks for access to the `Joemobetta/arrow-arena` repository, allow it.
@@ -165,9 +177,23 @@ Do not set `NODE_ENV=production` on Render unless you also keep `--include=dev` 
 
 ### Redeploy after a change
 
-- **Automatic:** every push to `main` on GitHub starts a new build and deploy. The new version is live in about 1 to 2 minutes; active rounds simply restart.
-- **By hand:** Render dashboard → open the `arrow-arena` service → **Manual Deploy** → **Deploy latest commit**.
-- **Check it worked:** open `https://<your-service>.onrender.com/health`. It should return `{"ok":true,"service":"arrow-arena",...}` (the JSON has a `time` number). Then open the page and join a round: that proves the WebSocket is up too.
+The live service was created through the Render API from the public repository URL (`https://github.com/Joemobetta/arrow-arena`). Render does not auto-deploy services made from a public URL, so a push to GitHub does not deploy by itself. Use one of these:
+
+- **By hand (works now):** Render dashboard → open the `arrow-arena` service → **Manual Deploy** → **Deploy latest commit**. Wait 1 to 2 minutes. The same button on a fresh service made from the one-click blueprint above also works.
+- **With the API (works now):** make a key at https://dashboard.render.com/u/settings?add-api-key, then:
+
+  ```bash
+  curl -X POST -H "Authorization: Bearer $RENDER_API_KEY" \
+    https://api.render.com/v1/services/srv-dcnfl4avcj2c73dipuo0/deploys
+  ```
+
+- **Automatic on every push (one-time setup):** automatic deploys need a linked Git provider.
+  1. In Render, open Account Settings → Account Security → Git Deployment Credentials → **Add credential** → **GitHub** and allow access to `Joemobetta/arrow-arena`.
+  2. Open the `arrow-arena` service → **Settings** → **Build & Deploy**. If Render offers to change the repository, pick `Joemobetta/arrow-arena` from GitHub and set Auto-Deploy to **Yes (On Commit)**.
+  3. If Render does not offer that change: click the **Deploy to Render** button at the top of this README. Render makes a new service linked to GitHub with auto-deploy already on. Delete the old service in the dashboard and update the URL at the top of this file.
+  4. From then on, every push to `main` builds and deploys by itself.
+
+- **Check it worked:** open `https://<your-service>.onrender.com/health`. It should return `{"ok":true,"service":"arrow-arena",...}` (the JSON has a `time` number). Then open the page and join a round: that proves the WebSocket is up too. After a deploy, the service URL stays the same.
 
 ### Free plan notes
 
@@ -293,7 +319,7 @@ We looked at a few existing arrow .io games before building (Arrow.io, Archers.i
 5. **Better bots**: difficulty levels (easy, normal, hard), bots that use their perk (for example Long Shot bots keeping their distance), and a few bot habits (hold a lane, flank, back off when low).
 6. **More perks** as the roster grows, and a "random perk" button for quick play.
 7. **Phone polish**: a bigger draw ring on small screens, a short first-time tip for touch controls, and a perk tooltip on long press.
-8. **Permanent public server**: deploy to Colyseus Cloud or a small Node host, and use a real domain.
+8. **A real domain**: the game already has a permanent public URL on Render (https://arrow-arena-us34.onrender.com). Next: point your own domain at it, or move to a paid instance so it never sleeps.
 9. **Sound options**: separate sliders for music and effects, and one small looping island tune.
 10. **Spectator and rematch**: join mid-round right away (already works), and a quick "play again" for the group.
 
