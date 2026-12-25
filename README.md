@@ -4,11 +4,14 @@ A bright, cheerful multiplayer bow-and-arrow arena game for the browser. Draw th
 
 Open the page, type a name, pick an archer and a perk, and play. Bots fill the arena, so you always have someone to fight. Real players join the same room as they arrive. No login, no install.
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena)
+
 ![Arrow Arena title screen with the perk picker](docs/screenshots/title.webp)
 
 ## Play now
 
 - Repo: **https://github.com/Joemobetta/arrow-arena**
+- Permanent public URL: deploy it once with the one-click Render blueprint in ["Deploy on Render"](#deploy-on-render-permanent-public-url) below. It takes about 2 minutes and the free plan is enough.
 - Preview link from the build session (private, opens for the owner): **https://pv-5b4d94f9a464-agent37-b5257302-d834-4741-8ff0-cd41e2004d39.freebuff.site/**
 - Fastest way to play anywhere: run it on your own machine with one command (see "Run it locally" below).
 
@@ -16,8 +19,8 @@ Open the page, type a name, pick an archer and a perk, and play. Bots fill the a
 
 The game needs a Node server (for the room server and state sync), so a plain static page cannot host it.
 
-- The preview link above points to the preview server on the build machine. It works while that machine runs and needs the owner to be signed in to Freebuff.
-- For a permanent public address, deploy the server to a Node host such as Render, Railway, Fly.io or Colyseus Cloud (see "Deploy" below).
+- The preview link above points to the preview server on the build machine. It works while that machine runs and needs the owner to be signed in to Freebuff. It is not permanent.
+- Render (below) hosts the same server at a permanent HTTPS address and supports WebSockets. Every push to `main` redeploys it.
 - Or run it on your own machine with one command (see "Run it locally").
 
 ## Screenshots from real play
@@ -127,16 +130,61 @@ PORT=8080 npm start  # or pick another port
 | `npm test` | Runs the Vitest suite (simulation and room tests) |
 | `npm run typecheck` | TypeScript check, no emit |
 
-### Deploy
+## Deploy on Render (permanent public URL)
 
-The repo is one Node app. On a host that runs Node (Render, Railway, Fly.io, a VPS, Colyseus Cloud, and so on):
+Arrow Arena is one Node web service: the same Express app serves the built game and the Colyseus WebSocket on one port. [Render](https://render.com) hosts that with a permanent HTTPS address, supports WebSockets, and deploys again on every push to `main`. The repo ships a `render.yaml` blueprint, so the setup is short.
 
-1. Build command: `npm install && npm run build`
-2. Start command: `npm start`
-3. The host must give the app a `PORT` environment variable. The server reads `PORT` and `HOST` (default host `0.0.0.0`).
-4. Make sure the host passes WebSocket traffic to the same port.
+### One-click deploy (recommended)
 
-The client uses its own page address for the WebSocket, so no URL needs to be set in the client.
+1. Open **https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena** (or click the "Deploy to Render" button at the top of this README).
+2. Sign in to Render. Signing in with GitHub is easiest. If Render asks for access to the `Joemobetta/arrow-arena` repository, allow it.
+3. Check the blueprint Render shows you: service `arrow-arena`, branch `main`, plan Free, build command `npm install --include=dev && npm run build`, start command `npm start`, health check `/health`.
+4. Click **Apply**. Render clones the repo, builds the client, starts the server (about 1 to 2 minutes).
+5. Your URL appears at the top of the service page, like `https://arrow-arena.onrender.com`. Open it, type a name, pick an archer and a perk, press PLAY. Open the same URL on a phone to play with touch controls in the same room.
+
+### Manual setup (same result, by hand)
+
+1. Open **https://dashboard.render.com**, sign in, and click **New +** then **Web Service**.
+2. Connect your GitHub account and pick the `Joemobetta/arrow-arena` repository.
+3. Fill in these settings:
+
+   | Setting | Value |
+   | --- | --- |
+   | Language / Runtime | Node |
+   | Branch | `main` |
+   | Region | any (for example Oregon) |
+   | Build Command | `npm install --include=dev && npm run build` |
+   | Start Command | `npm start` |
+   | Instance Type | Free |
+   | Health Check Path (under Advanced) | `/health` |
+
+4. Under **Advanced → Environment Variables**, add `NODE_VERSION` with value `20`. (Render sets `PORT` for you; the server reads `PORT` and `HOST`, and listens on `0.0.0.0`.)
+5. Click **Create Web Service** and wait for the first build to finish.
+
+Do not set `NODE_ENV=production` on Render unless you also keep `--include=dev` in the build command: the build needs the dev dependencies (Vite and TypeScript). `render.yaml` already sets both correctly.
+
+### Redeploy after a change
+
+- **Automatic:** every push to `main` on GitHub starts a new build and deploy. The new version is live in about 1 to 2 minutes; active rounds simply restart.
+- **By hand:** Render dashboard → open the `arrow-arena` service → **Manual Deploy** → **Deploy latest commit**.
+- **Check it worked:** open `https://<your-service>.onrender.com/health`. It should return `{"ok":true,"service":"arrow-arena",...}` (the JSON has a `time` number). Then open the page and join a round: that proves the WebSocket is up too.
+
+### Free plan notes
+
+- A free Render web service sleeps after about 15 minutes with no visitors. The next visitor waits about 1 minute while Render wakes it. Nothing is lost: rooms live in memory, so a woken server starts a fresh arena.
+- The free plan shares CPU. The default room size (6 archers, 5 of them bots for a solo player) runs fine.
+- To avoid the sleep, change the instance type to Starter in the Render dashboard, or use the Docker image on another host.
+
+### Other Node hosts (optional)
+
+The repo also has a `Dockerfile` that builds the game and starts the server on `PORT` (default 3000). It runs on any container host that supports WebSockets, such as Fly.io, Railway, Koyeb or a VPS:
+
+```bash
+docker build -t arrow-arena .
+docker run -p 3000:3000 -e PORT=3000 arrow-arena
+```
+
+On any Node host, use the same three things as on Render: build `npm install --include=dev && npm run build`, start `npm start`, and pass a `PORT` environment variable. The client uses its own page address for the WebSocket, so no URL needs to be set in the client. `GET /health` is there for uptime checks.
 
 ## Architecture
 

@@ -1,0 +1,19 @@
+# Render Blueprint for Arrow Arena.
+# One Node web service: the Express app serves the built game and the Colyseus WebSocket on one port.
+# Deploy with the "Deploy to Render" button in the README, or copy these settings by hand.
+services:
+  - type: web
+    name: arrow-arena
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: true
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production

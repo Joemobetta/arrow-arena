@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.gitignore
+*.log
+.vite
+coverage
+*.tsbuildinfo
+.env
+.env.*
+docs/screenshots/*.png
+.tmp-*
