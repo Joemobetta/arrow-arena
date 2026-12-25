@@ -18,8 +18,19 @@ jobs:
       - name: Fetch and unpack the project archive
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o /tmp/arrow-arena.tar.gz "https://tmpfiles.org/dl/wXAaqFIfgoRU/arrow-arena.tar.gz"
-          tar -tzf /tmp/arrow-arena.tar.gz > /dev/null
+          ok=0
+          for url in \
+            "https://tmpfiles.org/dl/1798236156.471cebbf2190af78/wXAaqFIfgoRU/arrow-arena.tar.gz" \
+            "https://4f3baa9533fde8.app.lhr.life/upload-b9c9c7583349/arrow-arena.tar.gz" \
+            "https://tmpfiles.org/dl/wXAaqFIfgoRU/arrow-arena.tar.gz"; do
+            echo "Trying $url"
+            if curl -fsSL --retry 2 --retry-delay 3 --max-time 240 -o /tmp/arrow-arena.tar.gz "$url" && tar -tzf /tmp/arrow-arena.tar.gz > /dev/null 2>&1; then
+              ok=1
+              break
+            fi
+          done
+          if [ "$ok" != "1" ]; then echo "could not fetch the project archive"; exit 1; fi
+          ls -la /tmp/arrow-arena.tar.gz
           rm -rf .github
           tar -xzf /tmp/arrow-arena.tar.gz -C .
       - name: Commit project files
