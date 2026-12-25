@@ -45,13 +45,7 @@ describe("ArenaRoom over a real connection", () => {
   });
 
   afterAll(async () => {
-    for (const c of clients) {
-      try {
-        await c.close();
-      } catch {
-        /* already closed */
-      }
-    }
+    // Every test leaves its rooms itself; the clients are only kept here so they stay alive.
     try {
       await server.gracefullyShutdown(false);
     } catch {

@@ -8,16 +8,17 @@ Open the page, type a name, pick an archer and play. Bots fill the arena, so you
 
 ## Play now
 
-- Public link (temporary, see "About the live links" below): **https://ccb5d34ab38530.app.lhr.life/**
 - Repo: **https://github.com/Joemobetta/arrow-arena**
+- Preview link from the build session (private, opens for the owner): **https://pv-5b4d94f9a464-agent37-b5257302-d834-4741-8ff0-cd41e2004d39.freebuff.site/**
+- Fastest way to play anywhere: run it on your own machine with one command (see "Run it locally" below).
 
 ### About the live links
 
 The game needs a Node server (for the room server and state sync), so a plain static page cannot host it.
 
-- The public link above is a free SSH tunnel to the preview server on the build machine. It is live while the preview server runs. The free tunnel gives a new address when it restarts.
-- For a permanent address, deploy the server to a Node host such as Render, Railway, Fly.io or Colyseus Cloud (see "Deploy" below).
-- Or run it on your own machine with one command (see "Run it locally").
+- The preview link above points to the preview server on the build machine. It works while that machine runs and needs the owner to be signed in to Freebuff.
+- A free public tunnel was tested too: the game loaded over it and a player joined the room through it. The free tunnel drops after a few minutes, so it is not listed here as a permanent link.
+- For a permanent public address, deploy the server to a Node host such as Render, Railway, Fly.io or Colyseus Cloud (see "Deploy" below).
 
 ## Screenshots from real play
 
@@ -53,7 +54,7 @@ All screenshots come from the running game in a browser. "Two players in one roo
 - **Knockout:** you go down, you respawn after 3.5 seconds with 1.6 seconds of protection.
 - **No shooting while knocked out.** The bow needs 0.5 seconds to get ready again after each shot. Drawing the bow slows you down.
 - Walls and rocks stop arrows. Arrows that hit a wall stick in it for a moment. Bushes are soft cover and just for show.
-- Letters, crates and gates? No. Just stone blocks, rocks and bushes on one island arena.
+- Cover is stone blocks, rocks and bushes on one island arena.
 - Bots fill the room: with one human there are 5 bots, with two humans there are 4 bots. Up to 8 humans can share a room.
 
 ## Run it locally
@@ -151,7 +152,7 @@ npm run typecheck
 - `tests/sim.test.ts` (13 tests): arrow hit and knockouts, full draw vs. weak draw, cover blocking arrows, arrows sticking in walls, cooldown, respawn and spawn protection, round timer and round end, ranking, bot fill counts, reconnect grace, bots shooting and moving.
 - `tests/room.test.ts` (5 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires an arrow and the hit/score flow works, a client that leaves is replaced by a bot.
 
-Last run on the build machine: 2 test files, 18 tests passed.
+Last run on the build machine: 2 test files, 18 tests passed, and `npm run typecheck` passed.
 
 ### What was checked in a real browser
 
@@ -161,7 +162,7 @@ Last run on the build machine: 2 test files, 18 tests passed.
 - Mouse aim and hold-to-draw work: the charge ring fills to full, the draw pose shows, release fires the arrow and the arrow flies.
 - Bots move, draw, shoot and damage the player (health bar dropped to 8 in one run).
 - Two browser tabs join the same room: `humans: 2` on both sides, 4 bots + 2 humans, and each tab sees the other player's name and archer.
-- The public link works in a browser: page loads over the tunnel, and a client joins the room through the public address.
+- The public tunnel link works in a browser: page loads over the tunnel, and a client joins the room through the public address.
 
 ### What was not checked in a real browser
 
