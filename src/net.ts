@@ -23,8 +23,8 @@ export class Net {
     this.client = new Client(`${proto}//${location.host}`);
   }
 
-  async join(name: string, skin: number): Promise<Room> {
-    const room = await this.client.joinOrCreate("arena", { name, skin });
+  async join(name: string, skin: number, perk: number): Promise<Room> {
+    const room = await this.client.joinOrCreate("arena", { name, skin, perk });
     this.attach(room);
     return room;
   }

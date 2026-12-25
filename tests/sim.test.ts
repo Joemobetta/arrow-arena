@@ -15,6 +15,17 @@ import {
   damageForCharge,
   desiredBotCount,
 } from "../src/shared/constants";
+import {
+  PERKS,
+  PERK_COUNT,
+  arrowRangeFor,
+  drawMsFor,
+  hitRadiusFor,
+  maxHpFor,
+  moveSpeedFor,
+  respawnMsFor,
+  wrapPerk,
+} from "../src/shared/perks";
 import { seededRandom } from "../src/render/draw";
 
 const FRAME = 1000 / 60;
@@ -30,17 +41,20 @@ function run(sim: ArenaSim, ms: number, dt = FRAME, onTick?: () => void): void {
   }
 }
 
-function freshDuel(): { sim: ArenaSim; a: ReturnType<ArenaSim["addHuman"]>; b: ReturnType<ArenaSim["addHuman"]> } {
+function freshDuel(
+  perkA = 0,
+  perkB = 0,
+): { sim: ArenaSim; a: ReturnType<ArenaSim["addHuman"]>; b: ReturnType<ArenaSim["addHuman"]> } {
   const sim = new ArenaSim(seededRandom(42));
-  const a = sim.addHuman("a", "Alice", 0);
-  const b = sim.addHuman("b", "Bob", 1);
+  const a = sim.addHuman("a", "Alice", 0, perkA);
+  const b = sim.addHuman("b", "Bob", 1, perkB);
   // Open lane: no walls or rocks between (300, 700) and (300, 900).
   a.x = 300;
   a.y = 700;
   b.x = 300;
   b.y = 900;
   for (const p of [a, b]) {
-    p.hp = MAX_HP;
+    p.hp = maxHpFor(p.perk);
     p.alive = true;
     p.protectIn = 0;
     p.cooldown = 0;
@@ -310,4 +324,245 @@ describe("bot fill", () => {
     expect(bot.y).toBeGreaterThanOrEqual(0);
     expect(bot.y).toBeLessThanOrEqual(1200);
   });
+});
+
+describe("perks", () => {
+  it("ships 5 or more perks that each change one thing and have a name and a short line", () => {
+    expect(PERK_COUNT).toBeGreaterThanOrEqual(5);
+    expect(PERK_COUNT).toBe(PERKS.length);
+    for (const p of PERKS) {
+      expect(p.name.length).toBeGreaterThan(2);
+      expect(p.blurb.length).toBeGreaterThan(8);
+      expect(p.blurb.endsWith(".")).toBe(true);
+      expect(p.short.length).toBeGreaterThan(2);
+      const changed = [p.speed !== 1, p.draw !== 1, p.range !== 1, p.hpBonus !== 0, p.respawn !== 1, p.hitBonus !== 0].filter(Boolean).length;
+      expect(changed).toBe(1);
+    }
+    // Keys and indices are accepted; bad values wrap or fall back to the first perk.
+    expect(wrapPerk("sturdy")).toBe(PERKS.findIndex((p) => p.key === "sturdy"));
+    expect(wrapPerk(PERK_COUNT)).toBe(0);
+    expect(wrapPerk(99)).toBe(99 % PERK_COUNT);
+    expect(wrapPerk(-1)).toBe(PERK_COUNT - 1);
+    expect(wrapPerk("nonsense")).toBe(0);
+    expect(wrapPerk(undefined)).toBe(0);
+    expect(wrapPerk(null)).toBe(0);
+  });
+
+  it("Swift moves faster than a base archer", () => {
+    const moveFor = (perk: number, ms: number): number => {
+      const sim = new ArenaSim(seededRandom(42));
+      const a = sim.addHuman("a", "Alice", 0, perk);
+      a.x = 300;
+      a.y = 700;
+      a.protectIn = 0;
+      sim.events.length = 0;
+      sim.setHumanInput("a", { mx: 0, my: 1, aim: DOWN, draw: false });
+      run(sim, ms);
+      return a.y - 700;
+    };
+    const swift = wrapPerk("swift");
+    expect(moveSpeedFor(swift)).toBeGreaterThan(1.1);
+    const base = moveFor(wrapPerk("sturdy"), 600);
+    const fast = moveFor(swift, 600);
+    expect(base).toBeGreaterThan(120);
+    expect(fast / base).toBeCloseTo(moveSpeedFor(swift), 1);
+    expect(fast).toBeGreaterThan(base * 1.1);
+  });
+
+  it("Quick Draw fills the bow sooner and fires a full-power arrow earlier", () => {
+    const quick = wrapPerk("quickdraw");
+    expect(drawMsFor(quick)).toBeLessThan(FULL_DRAW_MS * 0.85);
+    const chargeAfter = (perk: number, ms: number): number => {
+      const sim = new ArenaSim(seededRandom(42));
+      const a = sim.addHuman("a", "Alice", 0, perk);
+      a.protectIn = 0;
+      sim.setHumanInput("a", { aim: 0, mx: 0, my: 0, draw: true });
+      run(sim, ms);
+      return a.charge;
+    };
+    // After 720 ms of holding: Quick Draw is at full charge, a base bow is not.
+    expect(chargeAfter(quick, 720)).toBe(1);
+    const baseCharge = chargeAfter(wrapPerk("sturdy"), 720);
+    expect(baseCharge).toBeGreaterThan(0.75);
+    expect(baseCharge).toBeLessThan(1);
+
+    // Same hold time on a real target: Quick Draw deals full damage, the base bow does not.
+    const sturdy = wrapPerk("sturdy");
+    const targetHp = maxHpFor(sturdy);
+    const base = freshDuel(sturdy, sturdy);
+    shoot(base.sim, "a", DOWN, 720, 500);
+    expect(base.b.hp).toBeGreaterThan(targetHp - MAX_DAMAGE);
+    expect(base.b.hp).toBeLessThan(targetHp);
+    const fast = freshDuel(quick, sturdy);
+    shoot(fast.sim, "a", DOWN, 720, 500);
+    expect(fast.b.hp).toBe(targetHp - MAX_DAMAGE);
+  });
+
+  it("Sturdy starts with 20 extra HP and takes one more full-draw hit", () => {
+    const sturdy = wrapPerk("sturdy");
+    expect(maxHpFor(sturdy)).toBe(MAX_HP + 20);
+    const { sim, a, b } = freshDuel(sturdy, sturdy);
+    expect(a.hp).toBe(120);
+    expect(b.hp).toBe(120);
+
+    shoot(sim, "a", DOWN);
+    run(sim, 600);
+    shoot(sim, "a", DOWN);
+    run(sim, 600);
+    shoot(sim, "a", DOWN);
+    // Three full-draw hits would knock out a base archer. Sturdy is still standing.
+    expect(b.alive).toBe(true);
+    expect(b.hp).toBe(120 - 3 * MAX_DAMAGE);
+
+    run(sim, 600);
+    shoot(sim, "a", DOWN);
+    expect(b.alive).toBe(false);
+    expect(a.score).toBe(1);
+
+    // Sturdy respawns with the full 120 HP.
+    run(sim, RESPAWN_MS + 100);
+    expect(b.alive).toBe(true);
+    expect(b.hp).toBe(120);
+  });
+
+  it("Long Shot arrows fly 25% farther", () => {
+    const longShot = wrapPerk("longshot");
+    expect(arrowRangeFor(longShot, 1)).toBeCloseTo(1320 * 1.25, 5);
+    const far = (perk: number): { maxX: number; thud: boolean; expired: boolean } => {
+      const sim = new ArenaSim(seededRandom(42));
+      const a = sim.addHuman("a", "Alice", 0, perk);
+      // Open lane along the very top edge of the arena, from left to right.
+      a.x = 20;
+      a.y = 60;
+      a.protectIn = 0;
+      sim.events.length = 0;
+      sim.setHumanInput("a", { aim: 0, mx: 0, my: 0, draw: true });
+      run(sim, 1000);
+      sim.setHumanInput("a", { aim: 0, mx: 0, my: 0, draw: false });
+      sim.step(FRAME);
+      let maxX = 0;
+      for (let i = 0; i < 400 && sim.arrows.size > 0; i++) {
+        for (const ar of sim.arrows.values()) maxX = Math.max(maxX, ar.x);
+        sim.step(FRAME);
+      }
+      const thud = sim.events.some((e) => e.type === "thud");
+      return { maxX, thud, expired: sim.arrows.size === 0 && !thud };
+    };
+    const base = far(wrapPerk("sturdy"));
+    const long = far(longShot);
+    expect(base.expired).toBe(true); // the base arrow runs out of range in mid-air
+    expect(base.thud).toBe(false);
+    expect(long.expired).toBe(false); // Long Shot reaches the far edge of the arena
+    expect(long.thud).toBe(true);
+    expect(base.maxX).toBeGreaterThan(1300);
+    expect(long.maxX).toBeGreaterThan(base.maxX + 150);
+  });
+
+  it("Second Wind gets you back on your feet sooner", () => {
+    const wind = wrapPerk("secondwind");
+    expect(respawnMsFor(wind)).toBeLessThan(RESPAWN_MS * 0.7);
+    // Time from a knockout hit until the archer is alive again.
+    const downTime = (perk: number): number => {
+      const { sim, b } = freshDuel(wrapPerk("sturdy"), perk);
+      b.hp = 10;
+      shoot(sim, "a", DOWN, 1000, 400);
+      expect(b.alive).toBe(false);
+      let t = 0;
+      while (!b.alive && t < 6000) {
+        sim.step(FRAME);
+        t += FRAME;
+      }
+      return t;
+    };
+    const base = downTime(wrapPerk("sturdy"));
+    const fast = downTime(wind);
+    expect(base).toBeGreaterThan(2800);
+    expect(fast).toBeGreaterThan(1400);
+    expect(fast).toBeLessThan(2300);
+    // About 1.4 seconds sooner (40% of 3.5 s).
+    expect(base - fast).toBeGreaterThan(1200);
+    expect(base - fast).toBeLessThan(1600);
+  });
+
+  it("Wide Tip arrows hit an archer that a normal arrow would miss", () => {
+    const wide = wrapPerk("widetip");
+    expect(hitRadiusFor(wide)).toBeGreaterThan(hitRadiusFor(wrapPerk("sturdy")));
+    // Aim so the arrow passes about 30 units beside Bob's centre.
+    // A base arrow (hit radius 26) misses; a Wide Tip arrow (34) clips him.
+    const offsetAim = DOWN + Math.atan(30 / 200);
+    const sturdy = wrapPerk("sturdy");
+    const targetHp = maxHpFor(sturdy);
+    const base = freshDuel(sturdy, sturdy);
+    shoot(base.sim, "a", offsetAim, 1000, 700);
+    expect(base.b.hp).toBe(targetHp); // miss
+    const tip = freshDuel(wide, sturdy);
+    shoot(tip.sim, "a", offsetAim, 1000, 700);
+    expect(tip.b.hp).toBe(targetHp - MAX_DAMAGE); // hit
+  });
+
+  it("bots pick a mix of perks and keep the perk a human selected", () => {
+    const sim = new ArenaSim(seededRandom(5));
+    const st = wrapPerk("sturdy");
+    const human = sim.addHuman("h", "Human", 0, st);
+    expect(human.perk).toBe(st);
+    expect(human.hp).toBe(maxHpFor(st));
+    sim.balanceBots();
+
+    const bots = [...sim.players.values()].filter((p) => p.bot);
+    expect(bots.length).toBe(5);
+    // Bots cycle through the perks, so a room always has a mix instead of all the same one.
+    expect(new Set(bots.map((p) => p.perk)).size).toBe(bots.length);
+    for (const p of bots) {
+      expect(p.perk).toBeGreaterThanOrEqual(0);
+      expect(p.perk).toBeLessThan(PERK_COUNT);
+      expect(p.hp).toBe(maxHpFor(p.perk));
+    }
+    // The ranking carries every player's perk (shown on the scoreboard).
+    const rows = sim.ranking();
+    expect(rows.find((r) => r.id === "h")?.perk).toBe(st);
+    for (const r of rows) expect(r.perk).toBe(sim.players.get(r.id)?.perk);
+  });
+
+  it("a room with one bot per perk still gives close rounds", () => {
+    const rounds = 30;
+    const totals = PERKS.map(() => 0);
+    const wins = PERKS.map(() => 0);
+    let closeRounds = 0;
+    let blowouts = 0;
+
+    for (let seed = 1; seed <= rounds; seed++) {
+      const sim = new ArenaSim(seededRandom(seed * 17 + 3));
+      const bots = PERKS.map((_, i) => {
+        const b = sim.addBot();
+        if (!b) throw new Error("bot missing");
+        b.perk = i;
+        b.hp = maxHpFor(i);
+        return b;
+      });
+      let left = ROUND_MS + 100;
+      while (left > 0) {
+        const dt = Math.min(FRAME, left);
+        sim.step(dt);
+        left -= dt;
+      }
+      const scores = bots.map((b) => b.score);
+      scores.forEach((s, i) => (totals[i] += s));
+      const sorted = [...scores].sort((x, y) => y - x);
+      if (sorted[0] > 0) scores.forEach((s, i) => s === sorted[0] && wins[i]++);
+      if (sorted[0] - sorted[1] <= 1) closeRounds++;
+      if (sorted[0] - sorted[1] >= 3) blowouts++;
+    }
+
+    const mean = totals.reduce((x, y) => x + y, 0) / PERKS.length;
+    expect(mean / rounds).toBeGreaterThan(0.2); // the room is lively, not a stalemate
+    PERKS.forEach((p, i) => {
+      // No perk is clearly the best or unusable: every average sits near the room average.
+      expect(totals[i], `${p.name} average is too low`).toBeGreaterThan(mean * 0.55);
+      expect(totals[i], `${p.name} average is too high`).toBeLessThan(mean * 1.6);
+      expect(wins[i], `${p.name} never won a round`).toBeGreaterThanOrEqual(2);
+    });
+    // Most rounds end within one knockout of the top score.
+    expect(closeRounds).toBeGreaterThanOrEqual(20);
+    expect(blowouts).toBeLessThanOrEqual(3);
+  }, 30000);
 });

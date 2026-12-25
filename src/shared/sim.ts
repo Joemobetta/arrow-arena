@@ -5,28 +5,35 @@ import {
   ARROW_RADIUS,
   BOT_NAMES,
   DRAW_SLOW,
-  FULL_DRAW_MS,
   HIT_FLASH_MS,
   INTERMISSION_MS,
   MAX_BOTS,
-  MAX_HP,
   MIN_BOTS,
   MIN_DRAW_CHARGE,
   PLAYER_RADIUS,
   PLAYER_SPEED,
-  RESPAWN_MS,
   ROUND_MS,
   SKIN_COUNT,
   SPAWN_ANIM_MS,
   SPAWN_PROTECT_MS,
   STICK_MS,
   TARGET_PARTICIPANTS,
-  arrowRangeForCharge,
   arrowSpeedForCharge,
   clamp,
   damageForCharge,
   desiredBotCount,
 } from "./constants";
+import {
+  PERK_COUNT,
+  arrowRangeFor,
+  drawMsFor,
+  hitRadiusFor,
+  maxHpFor,
+  moveSpeedFor,
+  perkOf,
+  respawnMsFor,
+  wrapPerk,
+} from "./perks";
 import { SPAWNS } from "./map";
 import { WORLD_W, WORLD_H } from "./constants";
 import { hasLineOfSight, moveCircle, pointBlocked, raycastStatic, segmentCircle } from "./physics";
@@ -62,6 +69,8 @@ export interface SimPlayer {
   id: string;
   name: string;
   skin: number;
+  /** Index into PERKS (src/shared/perks.ts). */
+  perk: number;
   bot: boolean;
   x: number;
   y: number;
@@ -95,6 +104,8 @@ export interface SimArrow {
   speed: number;
   charge: number;
   damage: number;
+  /** Hit radius in world units, from the shooter's perk. */
+  hitRadius: number;
   life: number;
   stuck: boolean;
   stuckIn: number;
@@ -106,6 +117,7 @@ export interface RankingRow {
   name: string;
   score: number;
   skin: number;
+  perk: number;
   bot: boolean;
 }
 
@@ -154,28 +166,34 @@ export class ArenaSim {
   rng: () => number;
   private nextArrowId = 1;
   private nextBotNum = 1;
+  /** Bots cycle through every perk from a random starting point, so a room always has a mix. */
+  private nextBotPerk: number;
+  private botPerksUsed = 0;
 
   constructor(rng: () => number = Math.random) {
     this.rng = rng;
+    this.nextBotPerk = Math.floor(this.rng() * PERK_COUNT) % PERK_COUNT;
     this.startRound();
     this.events = [];
   }
 
   // ---------------------------------------------------------------- players
 
-  addHuman(id: string, name: string, skin: number): SimPlayer {
+  addHuman(id: string, name: string, skin: number, perk = 0): SimPlayer {
     const spawn = this.pickSpawn();
+    const pk = wrapPerk(perk);
     const p: SimPlayer = {
       id,
       name,
       skin: ((skin % SKIN_COUNT) + SKIN_COUNT) % SKIN_COUNT,
+      perk: pk,
       bot: false,
       x: spawn.x,
       y: spawn.y,
       aim: 0,
       vx: 0,
       vy: 0,
-      hp: MAX_HP,
+      hp: maxHpFor(pk),
       score: 0,
       alive: true,
       charge: 0,
@@ -237,18 +255,20 @@ export class ArenaSim {
     if (!name) name = `Scout ${botNum}`;
     const id = `bot-${botNum}`;
     const skin = (botNum * 3 + 1) % SKIN_COUNT;
+    const perk = (this.nextBotPerk + this.botPerksUsed++) % PERK_COUNT;
     const spawn = this.pickSpawn();
     const p: SimPlayer = {
       id,
       name,
       skin,
+      perk,
       bot: true,
       x: spawn.x,
       y: spawn.y,
       aim: this.rng() * TAU,
       vx: 0,
       vy: 0,
-      hp: MAX_HP,
+      hp: maxHpFor(perk),
       score: 0,
       alive: true,
       charge: 0,
@@ -318,7 +338,7 @@ export class ArenaSim {
 
   ranking(): RankingRow[] {
     return [...this.players.values()]
-      .map((p) => ({ id: p.id, name: p.name, score: p.score, skin: p.skin, bot: p.bot }))
+      .map((p) => ({ id: p.id, name: p.name, score: p.score, skin: p.skin, perk: p.perk, bot: p.bot }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   }
 
@@ -337,7 +357,7 @@ export class ArenaSim {
       p.y = s.y;
       p.vx = 0;
       p.vy = 0;
-      p.hp = MAX_HP;
+      p.hp = maxHpFor(p.perk);
       p.score = 0;
       p.alive = true;
       p.charge = 0;
@@ -424,7 +444,7 @@ export class ArenaSim {
     if (inp.draw) {
       if (p.cooldown <= 0) {
         p.drawing = true;
-        p.charge = Math.min(1, p.charge + dt / FULL_DRAW_MS);
+        p.charge = Math.min(1, p.charge + dt / drawMsFor(p.perk));
       }
     } else if (p.drawing) {
       p.drawing = false;
@@ -440,7 +460,7 @@ export class ArenaSim {
       mx /= len;
       my /= len;
     }
-    const speed = PLAYER_SPEED * (p.drawing ? DRAW_SLOW : 1);
+    const speed = PLAYER_SPEED * moveSpeedFor(p.perk) * (p.drawing ? DRAW_SLOW : 1);
     const ox = p.x;
     const oy = p.y;
     const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (mx * speed * dt) / 1000, (my * speed * dt) / 1000);
@@ -457,7 +477,7 @@ export class ArenaSim {
     p.vx = 0;
     p.vy = 0;
     p.alive = true;
-    p.hp = MAX_HP;
+    p.hp = maxHpFor(p.perk);
     p.charge = 0;
     p.drawing = false;
     p.cooldown = 0;
@@ -476,7 +496,7 @@ export class ArenaSim {
   private fireArrow(p: SimPlayer): void {
     const charge = clamp(p.charge, 0, 1);
     const speed = arrowSpeedForCharge(charge);
-    const range = arrowRangeForCharge(charge);
+    const range = arrowRangeFor(p.perk, charge);
     const ux = Math.cos(p.aim);
     const uy = Math.sin(p.aim);
     const dist = PLAYER_RADIUS + 14;
@@ -491,6 +511,7 @@ export class ArenaSim {
       speed,
       charge,
       damage: damageForCharge(charge),
+      hitRadius: hitRadiusFor(p.perk),
       life: (range / speed) * 1000,
       stuck: false,
       stuckIn: 0,
@@ -511,7 +532,7 @@ export class ArenaSim {
       victim.drawing = false;
       victim.charge = 0;
       victim.cooldown = 0;
-      victim.respawnIn = RESPAWN_MS;
+      victim.respawnIn = respawnMsFor(victim.perk);
       victim.input = emptyInput();
       if (victim.botState) victim.botState.charging = false;
       if (shooter && shooter.id !== victim.id) shooter.score += 1;
@@ -581,7 +602,7 @@ export class ArenaSim {
         let victim: SimPlayer | null = null;
         for (const p of this.players.values()) {
           if (p.id === arrow.owner || !p.alive || !p.connected || p.protectIn > 0) continue;
-          const t = segmentCircle(x0, y0, x1, y1, p.x, p.y, PLAYER_RADIUS + ARROW_RADIUS);
+          const t = segmentCircle(x0, y0, x1, y1, p.x, p.y, arrow.hitRadius);
           if (t !== null && t < bestT) {
             bestT = t;
             victim = p;
@@ -747,13 +768,13 @@ export class ArenaSim {
 
     // ---- draw and shoot
     let shouldDraw = false;
-    const canShoot = !!target && los && dist < 840;
+    const canShoot = !!target && los && dist < 840 * perkOf(bot.perk).range;
     if (canShoot) {
       if (!b.charging) {
         if (b.dryIn <= 0 && bot.cooldown <= 0) {
           b.charging = true;
           b.wantCharge = 0.55 + this.rng() * 0.45;
-          b.releaseIn = b.wantCharge * FULL_DRAW_MS;
+          b.releaseIn = b.wantCharge * drawMsFor(bot.perk);
         }
       }
       if (b.charging) {

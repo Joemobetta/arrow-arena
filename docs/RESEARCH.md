@@ -55,6 +55,10 @@ Goal: learn how existing bow-and-arrow .io games work, so Arrow Arena feels fami
 - We also left out arrow drop and wind. Arrows fly straight so the game reads clearly at a glance, even on a small phone screen.
 - These are good candidates for v2 (see the roadmap in the README).
 
+## Update (v2): perks
+
+v2 adds the "one small upgrade" idea from the research as six original perks picked on the title screen: Swift (move 15% faster), Quick Draw (draw 20% faster), Long Shot (arrows fly 25% farther), Sturdy (20 extra HP), Second Wind (respawn 40% faster) and Wide Tip (arrows hit more easily). Each perk changes one thing and none changes damage. Bots pick a rotating mix of the same perks, so the room stays fair. A seeded test of 30 mixed-perk rounds checks that no perk pulls ahead: every perk lands between 0.68x and 1.38x of the room average score. Heroes, items, leveling and the rest of the v1 "left out" list stay out for now.
+
 ## What we did not copy
 
 - No names, logos, slogans, hero rosters, maps, art, sprites, UI layouts, sounds or code from any game above.

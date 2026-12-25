@@ -991,3 +991,289 @@ body.touch #hud #keyHint {
     transform: none;
   }
 }
+
+/* ------------------------------------------------------------------ perks */
+
+.panel {
+  flex-wrap: wrap;
+}
+
+.perk-box {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.perk-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  letter-spacing: 0.3px;
+}
+
+.perk-title span {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.perk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.perk-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  padding: 5px 8px 6px;
+  border: 2.5px solid rgba(22, 58, 82, 0.28);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  line-height: 1.2;
+  box-shadow: 0 2px 0 rgba(22, 58, 82, 0.18);
+  transition:
+    transform 0.06s ease,
+    box-shadow 0.06s ease,
+    background 0.1s ease;
+}
+
+.perk-card b {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.perk-card b::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pk, #7fd8f5);
+  border: 2px solid var(--ink);
+  box-sizing: border-box;
+}
+
+.perk-card span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.perk-card:hover {
+  background: #fff7dc;
+}
+
+.perk-card.sel {
+  background: color-mix(in srgb, var(--pk, #ffd34e) 42%, #ffffff);
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  transform: translateY(-1px);
+}
+
+.perk-card.sel span {
+  color: var(--ink);
+}
+
+.perk-card:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(22, 58, 82, 0.18);
+}
+
+#perkChip {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  background: rgba(22, 58, 82, 0.78);
+  border: 2.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 4px 12px 4px 8px;
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 3px 0 rgba(10, 36, 54, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#perkChip i {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid #163a52;
+  background: var(--pk, #ffd34e);
+  box-sizing: border-box;
+}
+
+#perkChip b {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--sun);
+}
+
+#perkChip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.94;
+}
+
+#board {
+  width: 212px;
+}
+
+#boardList .pk {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  opacity: 0.92;
+}
+
+#reList .pk {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 1px 8px 2px;
+  border-radius: 999px;
+  background: rgba(22, 58, 82, 0.1);
+}
+
+body.touch #minimap {
+  top: 52px;
+}
+
+body.touch #perkChip {
+  top: 140px;
+  left: 8px;
+  max-width: 60vw;
+  font-size: 10px;
+  padding: 2px 10px 2px 6px;
+}
+
+body.touch #perkChip b {
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .perk-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .perk-card {
+    padding: 4px 6px 5px;
+    border-radius: 10px;
+  }
+  .perk-card b {
+    font-size: 11.5px;
+    gap: 4px;
+  }
+  .perk-card b::before {
+    width: 8px;
+    height: 8px;
+    border-width: 1.5px;
+  }
+  .perk-card span {
+    font-size: 9.5px;
+  }
+  .perk-title span {
+    display: none;
+  }
+  #perkChip {
+    top: 8px;
+    left: 8px;
+    max-width: 56vw;
+    font-size: 10.5px;
+    padding: 3px 10px 3px 6px;
+  }
+  #perkChip b {
+    font-size: 11.5px;
+  }
+  #board {
+    width: 168px;
+  }
+  #boardList .pk {
+    font-size: 8.5px;
+  }
+  #reList .pk {
+    font-size: 10.5px;
+    padding: 1px 6px 2px;
+  }
+}
+
+/* Short screens (phone landscape): keep the title, perk picker and PLAY on one screen. */
+@media (max-height: 560px) {
+  .title-wrap {
+    gap: 4px;
+  }
+  .logo {
+    font-size: clamp(28px, 7.5vh, 46px);
+  }
+  #skinPreview {
+    width: 72px;
+    height: 84px;
+  }
+  .panel {
+    padding: 6px 10px;
+    row-gap: 4px;
+  }
+  .form {
+    gap: 5px;
+  }
+  #nameInput {
+    padding: 4px 10px;
+    font-size: 16px;
+  }
+  .look-row {
+    font-size: 13px;
+  }
+  button.mini {
+    width: 30px;
+    height: 30px;
+    font-size: 20px;
+  }
+  button.play {
+    font-size: 19px;
+    padding: 3px 14px 5px;
+  }
+  .perk-box {
+    gap: 3px;
+  }
+  .perk-title {
+    font-size: 11.5px;
+  }
+  .perk-grid {
+    gap: 4px;
+  }
+  .perk-card {
+    padding: 3px 6px 4px;
+  }
+  .perk-card b {
+    font-size: 11px;
+  }
+  .perk-card span {
+    font-size: 9px;
+  }
+  .pill-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+}

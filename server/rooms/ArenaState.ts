@@ -4,6 +4,8 @@ import { MapSchema, Schema, type } from "@colyseus/schema";
 export class PlayerState extends Schema {
   @type("string") name = "";
   @type("uint8") skin = 0;
+  /** Index into PERKS (src/shared/perks.ts). */
+  @type("uint8") perk = 0;
   @type("boolean") bot = false;
   @type("float32") x = 0;
   @type("float32") y = 0;

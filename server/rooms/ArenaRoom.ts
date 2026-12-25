@@ -11,11 +11,13 @@ import {
   ROUND_MS,
   SKIN_COUNT,
 } from "../../src/shared/constants";
+import { wrapPerk } from "../../src/shared/perks";
 import { ArenaState, ArrowState, PlayerState } from "./ArenaState";
 
 export interface JoinOptions {
   name?: string;
   skin?: number;
+  perk?: number | string;
 }
 
 function cleanName(raw: unknown): string {
@@ -59,7 +61,9 @@ export class ArenaRoom extends Room {
   onJoin(client: Client, options: JoinOptions = {}): void {
     const name = cleanName(options?.name);
     const skin = cleanSkin(options?.skin);
-    this.sim.addHuman(client.sessionId, name, skin);
+    // The selected perk: index into PERKS (0..PERK_COUNT-1), bad values fall back to the first perk.
+    const perk = wrapPerk(options?.perk);
+    this.sim.addHuman(client.sessionId, name, skin, perk);
     this.sim.balanceBots();
     this.syncState();
   }
@@ -145,6 +149,7 @@ export class ArenaRoom extends Room {
       }
       sp.name = p.name;
       sp.skin = p.skin;
+      sp.perk = p.perk;
       sp.bot = p.bot;
       sp.x = round2(p.x);
       sp.y = round2(p.y);

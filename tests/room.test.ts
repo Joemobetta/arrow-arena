@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createGameServer } from "../server/app";
+import { PERK_COUNT, maxHpFor, wrapPerk } from "../src/shared/perks";
 
 // Colyseus pulls in @pm2/io for its stats metrics. @pm2/io posts on process.send, which is
 // vitest's own worker channel. Removing it for this test process keeps the worker clean.
@@ -139,6 +140,8 @@ describe("ArenaRoom over a real connection", () => {
     expect(shot.x).toBeGreaterThan(0);
 
     const me = state.players.get(room.sessionId);
+    // The state patch for the release can arrive a moment after the shot event.
+    await waitFor(() => state.players.get(room.sessionId)?.drawing === false, "draw released");
     expect(me.drawing).toBe(false);
     // The archer moved right while holding the draw.
     expect(me.x).toBeGreaterThan(startX + 20);
@@ -172,6 +175,47 @@ describe("ArenaRoom over a real connection", () => {
 
     await watcher.leave(true);
   }, 15000);
+
+  it("keeps the perk a player picked, cleans bad perk values and gives bots a mix of perks", async () => {
+    const sturdy = wrapPerk("sturdy");
+    const c = await newClient();
+    const room = await c.joinOrCreate("arena", { name: "Perky", skin: 1, perk: sturdy });
+    await waitFor(() => count(room) >= 6, "perk room to fill");
+
+    const state = room.state as any;
+    await waitFor(() => {
+      const sp = state.players.get(room.sessionId);
+      return !!sp && sp.perk === sturdy && sp.hp === maxHpFor(sturdy);
+    }, "player perk in state");
+    const me = state.players.get(room.sessionId);
+    expect(me.perk).toBe(sturdy);
+    expect(me.hp).toBe(maxHpFor(sturdy));
+
+    // Every bot has a valid perk, its HP matches that perk, and the bots are not all the same.
+    const botPerks = new Set<number>();
+    for (const p of state.players.values()) {
+      if (!p.bot) continue;
+      expect(p.perk).toBeGreaterThanOrEqual(0);
+      expect(p.perk).toBeLessThan(PERK_COUNT);
+      expect(p.hp).toBe(maxHpFor(p.perk));
+      botPerks.add(p.perk);
+    }
+    expect(botPerks.size).toBeGreaterThanOrEqual(4);
+    await room.leave(true);
+
+    // A bad perk value is wrapped to a valid one; a perk key is accepted too.
+    const c2 = await newClient();
+    const room2 = await c2.joinOrCreate("arena", { name: "BadPerk", skin: 0, perk: 99 });
+    await waitFor(() => (room2.state as any)?.players?.has(room2.sessionId), "bad perk join");
+    expect((room2.state as any).players.get(room2.sessionId).perk).toBe(99 % PERK_COUNT);
+    await room2.leave(true);
+
+    const c3 = await newClient();
+    const room3 = await c3.joinOrCreate("arena", { name: "KeyPerk", skin: 0, perk: "secondwind" });
+    await waitFor(() => (room3.state as any)?.players?.has(room3.sessionId), "key perk join");
+    expect((room3.state as any).players.get(room3.sessionId).perk).toBe(wrapPerk("secondwind"));
+    await room3.leave(true);
+  }, 20000);
 
   it("serves the health endpoint", async () => {
     const res = await fetch(`${URL}/health`);

@@ -12,6 +12,7 @@ import {
 } from "./shared/constants";
 import { BUSHES, ROCKS, WALLS } from "./shared/map";
 import { moveCircle } from "./shared/physics";
+import { moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
 import type { RankingRow } from "./shared/sim";
 import { Sfx } from "./audio";
 import { Input } from "./input";
@@ -34,6 +35,7 @@ import {
 interface PlayerView {
   name: string;
   skin: number;
+  perk: number;
   bot: boolean;
   x: number;
   y: number;
@@ -190,7 +192,7 @@ export class Game {
   private lastTouchClass = false;
 
   // HUD caches
-  private hudCache = { timer: "", round: "", hp: -1, hpColor: "", ko: -1, board: "", respawn: "", hints: "", next: "", touch: false };
+  private hudCache = { timer: "", round: "", hp: -1, hpColor: "", ko: -1, board: "", respawn: "", hints: "", next: "", perk: -1, touch: false };
 
   // DOM
   private elHud = byId("hud");
@@ -202,6 +204,10 @@ export class Game {
   private elHpFill = byId("hpFill");
   private elHpText = byId("hpText");
   private elKoCount = byId("koCount");
+  private elPerkChip = byId("perkChip");
+  private elPerkDot = byId("perkDot");
+  private elPerkChipName = byId("perkChipName");
+  private elPerkChipDesc = byId("perkChipDesc");
   private elMinimap = byId<HTMLCanvasElement>("minimap");
   private elRespawn = byId("respawnMsg");
   private elRespawnSec = byId("respawnSec");
@@ -245,9 +251,9 @@ export class Game {
     this.resize();
   }
 
-  async join(name: string, skin: number): Promise<void> {
+  async join(name: string, skin: number, perk: number): Promise<void> {
     this.sfx.unlock();
-    await this.net.join(name, skin);
+    await this.net.join(name, skin, perk);
   }
 
   async leave(): Promise<void> {
@@ -280,6 +286,7 @@ export class Game {
     this.hitMarker.t = 0;
     this.hurt = 0;
     this.shake = 0;
+    this.hudCache.perk = -1;
     this.stateReady = false;
     this.hideRoundEnd();
     this.input.setEnabled(true);
@@ -336,6 +343,14 @@ export class Game {
     return n ?? "Archer";
   }
 
+  /** Perk name of a player, for the kill feed. */
+  private perkNameOf(id: string): string {
+    const room = this.room;
+    const state = room?.state as unknown as StateView | undefined;
+    const perk = state?.players.get(id)?.perk ?? 0;
+    return perkOf(perk).name;
+  }
+
   private toast(text: string, kind: "gold" | "red" | "white" | "grey"): void {
     const div = document.createElement("div");
     div.className = `toast ${kind}`;
@@ -370,6 +385,7 @@ export class Game {
       case "hit": {
         const victimName = this.nameOf(p.victim);
         const shooterName = p.shooter ? this.nameOf(p.shooter) : "";
+        const shooterPerk = p.shooter ? this.perkNameOf(p.shooter) : "";
         const accent = skinOf(Number(p.skin) || 0).trim;
         this.particles.hitSpark(p.x, p.y, accent, Boolean(p.ko));
         this.sfx.hit(Boolean(p.ko));
@@ -388,12 +404,12 @@ export class Game {
           if (p.shooter === this.meId) {
             // Toast above already says it.
           } else if (p.shooter) {
-            this.toast(`${shooterName} knocked out ${victimName}`, "grey");
+            this.toast(`${shooterName} (${shooterPerk}) knocked out ${victimName}`, "grey");
           } else {
             this.toast(`${victimName} was knocked out`, "grey");
           }
         } else if (p.ko && p.victim === this.meId) {
-          this.toast(p.shooter ? `${shooterName} knocked you out` : "You were knocked out", "red");
+          this.toast(p.shooter ? `${shooterName} (${shooterPerk}) knocked you out` : "You were knocked out", "red");
         }
         break;
       }
@@ -438,7 +454,8 @@ export class Game {
       .map((r, i) => {
         const cls = r.id === this.meId ? "me" : r.bot ? "bot" : "";
         const badge = i < 3 ? medals[i] : `${i + 1}`;
-        return `<li class="${cls}"><span class="rk">${badge}</span><span class="nm">${escapeHtml(r.name)}${r.id === this.meId ? " (you)" : ""}</span><span class="sc">${r.score}</span></li>`;
+        const pk = perkOf(r.perk ?? 0);
+        return `<li class="${cls}"><span class="rk">${badge}</span><span class="nm">${escapeHtml(r.name)}${r.id === this.meId ? " (you)" : ""}</span><span class="pk" style="color:${pk.color}">${escapeHtml(pk.name)}</span><span class="sc">${r.score}</span></li>`;
       })
       .join("");
     this.elRoundEnd.classList.remove("hidden");
@@ -574,7 +591,7 @@ export class Game {
       mx /= len;
       my /= len;
     }
-    const speed = PLAYER_SPEED * (this.drawingNow ? DRAW_SLOW : 1);
+    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (this.drawingNow ? DRAW_SLOW : 1);
     const pos = moveCircle(this.pred.x, this.pred.y, PLAYER_RADIUS, mx * speed * dt, my * speed * dt);
     this.pred.x = pos.x;
     this.pred.y = pos.y;
@@ -858,7 +875,7 @@ export class Game {
     const mv = this.visuals.get(this.meId);
     if (me && mv && !me.alive && playing) {
       const total = Math.max(0.1, me.respawnIn);
-      const frac = clamp01(1 - total / 3.5);
+      const frac = clamp01(1 - total / (respawnMsFor(me.perk) / 1000));
       ctx.save();
       circle(ctx, mv.x, mv.y - 118, 21, "rgba(20,44,64,0.6)");
       circle(ctx, mv.x, mv.y - 118, 21, undefined, "rgba(255,255,255,0.35)", 5);
@@ -1142,6 +1159,17 @@ export class Game {
       this.elRoundChip.textContent = roundTxt;
     }
 
+    // Own perk chip (name + one line of what it does)
+    const myPerk = me ? me.perk : 0;
+    if (myPerk !== c.perk) {
+      c.perk = myPerk;
+      const pk = perkOf(myPerk);
+      this.elPerkChipName.textContent = pk.name;
+      this.elPerkChipDesc.textContent = pk.blurb;
+      this.elPerkDot.style.background = pk.color;
+      this.elPerkChip.style.setProperty("--pk", pk.color);
+    }
+
     // Health and KOs
     const hp = me ? Math.round(me.hp) : 0;
     if (hp !== c.hp) {
@@ -1162,7 +1190,7 @@ export class Game {
 
     // Leaderboard
     const rows = [...state.players.entries()]
-      .map(([id, p]) => ({ id, name: p.name, score: p.score, skin: p.skin }))
+      .map(([id, p]) => ({ id, name: p.name, score: p.score, skin: p.skin, perk: p.perk }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     let shown = rows.slice(0, 6);
     const myIndex = rows.findIndex((r) => r.id === this.meId);
@@ -1171,7 +1199,8 @@ export class Game {
       .map((r) => {
         const rank = rows.indexOf(r) + 1;
         const sk = skinOf(r.skin);
-        return `<li class="${r.id === this.meId ? "me" : ""}"><span class="rk">${rank}</span><i style="background:${sk.tunic}"></i><span class="nm">${escapeHtml(r.name)}</span><span class="sc">${r.score}</span></li>`;
+        const pk = perkOf(r.perk);
+        return `<li class="${r.id === this.meId ? "me" : ""}"><span class="rk">${rank}</span><i style="background:${sk.tunic}"></i><span class="nm">${escapeHtml(r.name)}</span><span class="pk" style="color:${pk.color}">${escapeHtml(pk.short)}</span><span class="sc">${r.score}</span></li>`;
       })
       .join("");
     if (board !== c.board) {

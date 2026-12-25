@@ -54,6 +54,10 @@
             <button id="playBtn" class="play" type="button">PLAY</button>
             <div id="joinError" class="error hidden"></div>
           </div>
+          <div class="perk-box">
+            <div class="perk-title">Perk <span>Pick one small edge for the round</span></div>
+            <div id="perkGrid" class="perk-grid" role="radiogroup" aria-label="Perk"></div>
+          </div>
         </div>
 
         <div class="howto">
@@ -73,7 +77,7 @@
           <button id="touchToggle" class="pill-btn" type="button">Touch controls: off</button>
           <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
         </div>
-        <p class="foot">2 minute rounds · 100 HP · 3 full-draw hits to knock out · no login needed</p>
+        <p class="foot">2 minute rounds · 100 HP · 3 full-draw hits to knock out · pick a perk · no login needed</p>
       </div>
     </div>
 
@@ -100,6 +104,8 @@
       </div>
 
       <canvas id="minimap" width="360" height="270" aria-label="Minimap"></canvas>
+
+      <div id="perkChip" title="Your perk for this round"><i id="perkDot"></i><b id="perkChipName">Swift</b><span id="perkChipDesc">Move 15% faster.</span></div>
 
       <div id="respawnMsg" class="hidden">Knocked out! Back in <b id="respawnSec">3.5</b>s</div>
       <div id="keyHint">WASD move · Mouse aim · Hold click to draw · Release to shoot</div>

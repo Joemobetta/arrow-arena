@@ -8,9 +8,11 @@ import { drawArcher } from "./render/character";
 import { SKINS, skinOf } from "./render/skins";
 import { drawTitleScene } from "./render/title";
 import { NAME_MAX, SKIN_COUNT, clamp } from "./shared/constants";
+import { PERKS, PERK_COUNT, wrapPerk } from "./shared/perks";
 
 const NAME_KEY = "arrow-arena-name";
 const SKIN_KEY = "arrow-arena-skin";
+const PERK_KEY = "arrow-arena-perk";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -36,12 +38,14 @@ const connOverlay = el("connOverlay");
 const connTitle = el("connTitle");
 const connSub = el("connSub");
 const rejoinBtn = el<HTMLButtonElement>("rejoinBtn");
+const perkGrid = el("perkGrid");
 
 let game: Game | null = null;
 let joining = false;
 let selectedSkin = 0;
+let selectedPerk = 0;
 let preferredTouch = false;
-let lastJoin = { name: "Archer", skin: 0 };
+let lastJoin = { name: "Archer", skin: 0, perk: 0 };
 
 function store(key: string, value: string): void {
   try {
@@ -86,6 +90,28 @@ function refreshLook(): void {
   lookName.textContent = sk.name;
   store(SKIN_KEY, String(selectedSkin));
   drawPreview(performance.now() / 1000);
+}
+
+// One card per perk: name and one short line of what it does.
+function buildPerkGrid(): void {
+  perkGrid.innerHTML = PERKS.map(
+    (p, i) =>
+      `<button type="button" class="perk-card" role="radio" aria-checked="false" data-perk="${i}" style="--pk:${p.color}"><b>${escapeHtml(p.name)}</b><span>${escapeHtml(p.blurb)}</span></button>`,
+  ).join("");
+}
+
+function refreshPerks(): void {
+  for (const card of Array.from(perkGrid.querySelectorAll<HTMLButtonElement>(".perk-card"))) {
+    const on = Number(card.dataset.perk) === selectedPerk;
+    card.classList.toggle("sel", on);
+    card.setAttribute("aria-checked", on ? "true" : "false");
+    card.tabIndex = on ? 0 : -1;
+  }
+  store(PERK_KEY, String(selectedPerk));
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
 }
 
 // ------------------------------------------------------------- preview loop
@@ -169,11 +195,11 @@ function onStatus(status: NetStatus): void {
   }
 }
 
-async function startJoin(name: string, skin: number, fromRejoin: boolean): Promise<void> {
+async function startJoin(name: string, skin: number, perk: number, fromRejoin: boolean): Promise<void> {
   if (joining) return;
   joining = true;
   sfx.unlock();
-  lastJoin = { name, skin };
+  lastJoin = { name, skin, perk };
   playBtn.disabled = true;
   playBtn.textContent = "JOINING…";
   joinError.classList.add("hidden");
@@ -185,7 +211,7 @@ async function startJoin(name: string, skin: number, fromRejoin: boolean): Promi
   try {
     if (!game) game = new Game(gameCanvas, sfx, { onStatus });
     game.setTouchMode(preferredTouch);
-    await game.join(name, skin);
+    await game.join(name, skin, perk);
     titleEl.classList.add("hidden");
     hideConn();
   } catch (err) {
@@ -212,8 +238,8 @@ function play(): void {
   const name = sanitizeName(nameInput.value) || "Archer";
   nameInput.value = name;
   store(NAME_KEY, name);
-  lastJoin = { name, skin: selectedSkin };
-  void startJoin(name, selectedSkin, false);
+  lastJoin = { name, skin: selectedSkin, perk: selectedPerk };
+  void startJoin(name, selectedSkin, selectedPerk, false);
 }
 
 // -------------------------------------------------------------------- wiring
@@ -221,11 +247,26 @@ function play(): void {
 nameInput.value = load(NAME_KEY) ?? "";
 const savedSkin = Number(load(SKIN_KEY));
 selectedSkin = Number.isFinite(savedSkin) ? clamp(Math.round(savedSkin), 0, SKIN_COUNT - 1) : Math.floor(Math.random() * SKIN_COUNT);
+const savedPerk = load(PERK_KEY);
+selectedPerk = savedPerk !== null && Number.isFinite(Number(savedPerk)) ? wrapPerk(Number(savedPerk)) : Math.floor(Math.random() * PERK_COUNT);
 preferredTouch = defaultTouch();
 
 lookName.textContent = skinOf(selectedSkin).name;
+buildPerkGrid();
+refreshPerks();
 refreshSoundButtons();
 refreshTouchButtons();
+
+perkGrid.addEventListener("click", (e) => {
+  const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".perk-card");
+  if (!card) return;
+  const next = wrapPerk(card.dataset.perk);
+  if (next === selectedPerk) return;
+  sfx.unlock();
+  sfx.click();
+  selectedPerk = next;
+  refreshPerks();
+});
 
 lookPrev.addEventListener("click", () => {
   sfx.unlock();
@@ -265,7 +306,7 @@ touchToggle.addEventListener("click", () => {
 rejoinBtn.addEventListener("click", () => {
   sfx.unlock();
   sfx.click();
-  void startJoin(lastJoin.name, lastJoin.skin, true);
+  void startJoin(lastJoin.name, lastJoin.skin, lastJoin.perk, true);
 });
 
 // Debug handle for tests and screenshots (read-only helpers).
@@ -278,6 +319,12 @@ rejoinBtn.addEventListener("click", () => {
   },
   get skins() {
     return SKINS.length;
+  },
+  get perk() {
+    return selectedPerk;
+  },
+  get perks() {
+    return PERKS;
   },
 };
 
