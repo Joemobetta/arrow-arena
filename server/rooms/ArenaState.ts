@@ -1,0 +1,51 @@
+// Synced room state (Colyseus Schema). The room copies ArenaSim data into this every tick.
+import { MapSchema, Schema, type } from "@colyseus/schema";
+
+export class PlayerState extends Schema {
+  @type("string") name = "";
+  @type("uint8") skin = 0;
+  @type("boolean") bot = false;
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("float32") aim = 0;
+  @type("uint16") hp = 100;
+  @type("uint8") score = 0;
+  @type("boolean") alive = true;
+  @type("float32") charge = 0;
+  @type("boolean") drawing = false;
+  /** Seconds until respawn while dead. */
+  @type("float32") respawnIn = 0;
+  /** 1 right after a hit, falls to 0 over the hit flash time. */
+  @type("float32") hitFlash = 0;
+  /** Seconds since this archer spawned (capped). */
+  @type("float32") spawnAge = 5;
+  /** True while spawn protection is active. */
+  @type("boolean") shielded = false;
+  /** False while the player is waiting to reconnect. */
+  @type("boolean") connected = true;
+}
+
+export class ArrowState extends Schema {
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("float32") vx = 0;
+  @type("float32") vy = 0;
+  @type("float32") angle = 0;
+  @type("uint8") skin = 0;
+  @type("uint8") chargePct = 100;
+  @type("boolean") stuck = false;
+  /** Seconds left before the arrow disappears. */
+  @type("float32") ttl = 0;
+}
+
+export class ArenaState extends Schema {
+  @type("string") phase = "playing";
+  @type("uint16") round = 1;
+  /** Seconds left in the current phase (round or intermission). */
+  @type("float32") timeLeft = 120;
+  /** Length of the current phase in seconds. */
+  @type("float32") phaseTotal = 120;
+  @type("uint8") humans = 0;
+  @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
+  @type({ map: ArrowState }) arrows = new MapSchema<ArrowState>();
+}

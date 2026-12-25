@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2E9BD6" />
+    <meta name="description" content="Arrow Arena - a bright, cheerful multiplayer bow-and-arrow game. Draw, aim, let it fly!" />
+    <title>Arrow Arena - Draw. Aim. Let it fly!</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233AA9E0'/%3E%3Ccircle cx='32' cy='46' r='14' fill='%237FCB55'/%3E%3Cpath d='M14 40 Q32 2 50 40' fill='none' stroke='%2318384F' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M14 40 Q32 2 50 40' fill='none' stroke='%23FFD34E' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M12 32 L46 32' stroke='%2318384F' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M44 23 L58 32 L44 41 Z' fill='%23FFF1C9' stroke='%2318384F' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <!-- Animated title background -->
+    <canvas id="titleScene" aria-hidden="true"></canvas>
+    <!-- Game canvas -->
+    <canvas id="game" aria-label="Arrow Arena game field"></canvas>
+
+    <!-- Title / join screen -->
+    <div id="title" class="overlay">
+      <div class="title-wrap">
+        <div class="logo" aria-label="Arrow Arena">
+          <svg class="logo-arrow" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M8 48 Q26 10 56 12" fill="none" stroke="#163A52" stroke-width="10" stroke-linecap="round" />
+            <path d="M8 48 Q26 10 56 12" fill="none" stroke="#FFD34E" stroke-width="5.5" stroke-linecap="round" />
+            <path d="M4 44 L46 36" stroke="#163A52" stroke-width="8" stroke-linecap="round" />
+            <path d="M4 44 L46 36" stroke="#F0D393" stroke-width="3.6" stroke-linecap="round" />
+            <path d="M44 25 L62 35 L43 45 L47 35 Z" fill="#E6F0F7" stroke="#163A52" stroke-width="3.6" stroke-linejoin="round" />
+            <path d="M8 36 L0 48 L14 46 Z" fill="#FF8A5C" stroke="#163A52" stroke-width="3" stroke-linejoin="round" />
+            <path d="M12 46 L4 58 L18 54 Z" fill="#FFF1C9" stroke="#163A52" stroke-width="3" stroke-linejoin="round" />
+          </svg>
+          <span class="logo-word w1">Arrow</span>
+          <span class="logo-word w2">Arena</span>
+        </div>
+        <p class="tagline">Draw the bow. Aim true. Let it fly!</p>
+
+        <div class="panel">
+          <canvas id="skinPreview" width="264" height="300" aria-label="Your archer"></canvas>
+          <div class="form">
+            <label for="nameInput">Archer name</label>
+            <input id="nameInput" maxlength="14" placeholder="Type a name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <div class="look-row">
+              <button id="lookPrev" class="mini" type="button" aria-label="Previous look">‹</button>
+              <span id="lookName">Sunny Scout</span>
+              <button id="lookNext" class="mini" type="button" aria-label="Next look">›</button>
+            </div>
+            <button id="playBtn" class="play" type="button">PLAY</button>
+            <div id="joinError" class="error hidden"></div>
+          </div>
+        </div>
+
+        <div class="howto">
+          <div class="how-desktop">
+            <span><b>WASD</b> or arrows: move</span>
+            <span><b>Mouse</b>: aim</span>
+            <span><b>Hold click</b>: draw the bow</span>
+            <span><b>Release</b>: shoot</span>
+          </div>
+          <div class="how-touch">
+            <span><b>Left thumb</b>: move</span>
+            <span><b>Right thumb</b>: drag to aim, release to shoot</span>
+          </div>
+        </div>
+
+        <div class="title-tools">
+          <button id="touchToggle" class="pill-btn" type="button">Touch controls: off</button>
+          <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
+        </div>
+        <p class="foot">2 minute rounds · 100 HP · 3 full-draw hits to knock out · no login needed</p>
+      </div>
+    </div>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hidden">
+      <div id="topbar">
+        <div class="chip" id="roundChip">ROUND 1</div>
+        <div class="chip" id="timerChip"><span id="timerText">2:00</span></div>
+        <button class="chip icon" id="muteBtn" type="button" aria-label="Toggle sound">🔊</button>
+      </div>
+      <div id="toasts" aria-live="polite"></div>
+
+      <div id="board">
+        <div class="board-title">LEADERBOARD</div>
+        <ol id="boardList"></ol>
+      </div>
+
+      <div id="vitals">
+        <div class="hp">
+          <div class="hp-fill" id="hpFill"></div>
+          <span id="hpText">100</span>
+        </div>
+        <div id="koChip">KO<b id="koCount">0</b></div>
+      </div>
+
+      <canvas id="minimap" width="360" height="270" aria-label="Minimap"></canvas>
+
+      <div id="respawnMsg" class="hidden">Knocked out! Back in <b id="respawnSec">3.5</b>s</div>
+      <div id="keyHint">WASD move · Mouse aim · Hold click to draw · Release to shoot</div>
+      <div id="touchHint">Left thumb: move · Right thumb: drag to aim, release to shoot</div>
+    </div>
+
+    <div id="hurtVignette"></div>
+
+    <div id="banner" class="hidden">
+      <div id="bannerTitle">Round 1</div>
+      <div id="bannerSub">Draw your bow!</div>
+    </div>
+
+    <!-- Round scoreboard -->
+    <div id="roundEnd" class="overlay hidden">
+      <div class="card">
+        <h2 id="reTitle">Round over!</h2>
+        <p id="reSub"></p>
+        <ol id="reList"></ol>
+        <div class="next">Next round starts in <b id="reNext">8</b>s</div>
+      </div>
+    </div>
+
+    <!-- Reconnect overlay -->
+    <div id="connOverlay" class="overlay hidden">
+      <div class="card small">
+        <h2 id="connTitle">Connection lost</h2>
+        <p id="connSub">Trying to reconnect…</p>
+        <button id="rejoinBtn" class="play hidden" type="button">REJOIN</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

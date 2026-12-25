@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+.vite/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+
+# Full-resolution screenshot originals stay local; the repo ships WebP copies.
+docs/screenshots/*.png
