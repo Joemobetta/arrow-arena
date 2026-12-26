@@ -2,6 +2,8 @@
 // soft rounded outlines. Everything here is drawn with canvas paths.
 import { OUT, circle, clamp01, easeOutBack, ellipse, fillRR, mixColor, strokeRR } from "./draw";
 import { skinOf, type Skin } from "./skins";
+import { isCharge, weaponOf } from "../shared/weapons";
+import { drawHeldWeapon } from "./weapons";
 
 const TAU = Math.PI * 2;
 
@@ -29,6 +31,8 @@ export interface ArcherPose {
   spawn: number;
   /** 0..1 eye openness (1 = open). */
   blink: number;
+  /** Index into WEAPONS. Defaults to the Recruit Bow. */
+  weapon?: number;
   /** Optional extra tilt when falling (radians, multiplied by facing). */
   deadTilt?: number;
 }
@@ -68,15 +72,17 @@ export function drawArcher(ctx: CanvasRenderingContext2D, x: number, y: number, 
   drawBody(ctx, sk, pose, move, runPhase, bob, drawK);
   ctx.restore();
 
-  // Bow and bow arm (not flipped: the bow always points at the aim angle)
+  // Weapon arm (not flipped: the weapon always points at the aim angle)
   if (dead < 0.2) {
+    const wpn = weaponOf(pose.weapon ?? 0);
     ctx.save();
     ctx.translate(x, y - 40);
     ctx.scale(spawnS, spawnS);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     ctx.filter = hitFilter;
-    drawBowArm(ctx, sk, pose.aim, drawK, pose.drawing, clamp01(pose.recoil));
+    if (wpn.cls === "bow" && isCharge(wpn)) drawBowArm(ctx, sk, pose.aim, drawK, pose.drawing, clamp01(pose.recoil));
+    else drawHeldWeapon(ctx, sk, pose.aim, wpn, pose.drawing, drawK, clamp01(pose.recoil));
     ctx.restore();
   }
 }

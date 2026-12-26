@@ -161,4 +161,71 @@ export class Sfx {
   tick(): void {
     this.tone(880, 880, 0.05, "square", 0.12);
   }
+
+  /** Shot sound for a weapon kind. Bows twang, guns pop, rockets whoosh. */
+  shoot(kind: string, own: boolean): void {
+    const v = own ? 0.42 : 0.2;
+    switch (kind) {
+      case "arrow":
+      case "bolt":
+        this.twang(0.8, own);
+        return;
+      case "rocket":
+      case "grenade":
+      case "spike":
+        this.noise(0.22, v * 0.8, 700, 0.7, 0, "lowpass");
+        this.tone(180, 70, 0.22, "sawtooth", v * 0.7);
+        return;
+      case "flame":
+        this.noise(0.07, v * 0.35, 1400, 0.5);
+        return;
+      case "orb":
+        this.tone(520, 300, 0.14, "sine", v * 0.7);
+        this.tone(780, 420, 0.1, "triangle", v * 0.35, 0.02);
+        return;
+      case "boomerang":
+      case "chakram":
+        this.noise(0.16, v * 0.5, 1900, 2.2);
+        this.tone(340, 470, 0.12, "triangle", v * 0.4);
+        return;
+      case "pellet":
+        this.noise(0.14, v, 1100, 0.6, 0, "lowpass");
+        this.tone(140, 60, 0.14, "square", v * 0.5);
+        return;
+      case "knife":
+      case "axe":
+        this.noise(0.07, v * 0.6, 2600, 1.4);
+        this.tone(620, 380, 0.06, "triangle", v * 0.4);
+        return;
+      default:
+        // Bullets
+        this.noise(0.06, v * 0.8, 1600, 0.8);
+        this.tone(300, 120, 0.07, "square", v * 0.5);
+    }
+  }
+
+  /** Melee swing whoosh. */
+  swing(own: boolean): void {
+    this.noise(0.12, own ? 0.3 : 0.14, 900, 1.6);
+    this.tone(own ? 300 : 220, 160, 0.1, "sine", own ? 0.22 : 0.1);
+  }
+
+  /** Explosion boom. */
+  boom(): void {
+    this.noise(0.34, 0.5, 260, 0.6, 0, "lowpass");
+    this.tone(130, 42, 0.34, "sawtooth", 0.36);
+    this.tone(70, 36, 0.4, "sine", 0.34, 0.03);
+  }
+
+  /** Reflect ping. */
+  reflect(): void {
+    this.tone(880, 1320, 0.12, "triangle", 0.32);
+    this.tone(1320, 1760, 0.1, "sine", 0.22, 0.06);
+  }
+
+  /** Skill activated. */
+  skill(): void {
+    this.tone(440, 880, 0.16, "triangle", 0.3);
+    this.tone(660, 1100, 0.14, "sine", 0.2, 0.05);
+  }
 }

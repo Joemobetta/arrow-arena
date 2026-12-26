@@ -1277,3 +1277,555 @@ body.touch #perkChip b {
     font-size: 12px;
   }
 }
+
+/* ------------------------------------------------------------ loadout pickers */
+
+.title-wrap {
+  width: min(700px, 95vw);
+}
+
+.panel {
+  width: min(700px, 95vw);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.loadout {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.two-col {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.two-col .skill-box {
+  flex: 1.15;
+  min-width: 0;
+}
+
+.two-col .perk-box-small {
+  flex: 1;
+  min-width: 0;
+}
+
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.perk-box-small .perk-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.skill-card em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.65;
+  letter-spacing: 0.2px;
+}
+
+/* Weapon class tabs */
+.wtabs {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 1px 1px 4px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wtab {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: #ffffff;
+  border: 2.5px solid rgba(22, 58, 82, 0.28);
+  border-radius: 999px;
+  padding: 4px 10px 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(22, 58, 82, 0.18);
+}
+
+.wtab em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.6;
+  margin-left: 2px;
+}
+
+.wtab.sel {
+  background: var(--ink);
+  color: var(--sun);
+  border-color: var(--ink);
+}
+
+.wtab:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* Weapon cards */
+.weapon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 2px 4px 4px 2px;
+  scrollbar-width: thin;
+}
+
+.weapon-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 2.5px solid rgba(22, 58, 82, 0.28);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  line-height: 1.15;
+  box-shadow: 0 2px 0 rgba(22, 58, 82, 0.18);
+  transition:
+    transform 0.06s ease,
+    box-shadow 0.06s ease,
+    background 0.1s ease;
+}
+
+.weapon-card:hover {
+  background: #fff7dc;
+}
+
+.weapon-card.sel {
+  background: color-mix(in srgb, var(--wc, #ffd34e) 34%, #ffffff);
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  transform: translateY(-1px);
+}
+
+.weapon-card:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(22, 58, 82, 0.18);
+}
+
+.wc-icon {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.wc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-body b {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.wc-stats i {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink);
+  background: rgba(22, 58, 82, 0.09);
+  border-radius: 999px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.wc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.wc-tags em,
+.wb-tags em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--wc, #3f7fb0) 72%, #18384f);
+  border-radius: 999px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.wc-blurb {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.weapon-blurb {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  line-height: 1.3;
+  min-height: 1.3em;
+}
+
+.weapon-blurb b {
+  font-weight: 700;
+  margin-right: 3px;
+}
+
+.weapon-blurb .wb-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* HUD: weapon chip + skill button */
+#weaponChip {
+  position: absolute;
+  top: 50px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  background: rgba(22, 58, 82, 0.78);
+  border: 2.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 4px 12px 4px 8px;
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 3px 0 rgba(10, 36, 54, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#weaponChip i {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid #163a52;
+  background: var(--wc, #ffd34e);
+  box-sizing: border-box;
+}
+
+#weaponChip b {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--sun);
+}
+
+#weaponChip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.94;
+}
+
+#skillBtn {
+  --cd: 0;
+  --sk: #7fd8f5;
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle at 50% 32%, #ffffff 0%, color-mix(in srgb, var(--sk) 62%, #ffffff) 78%);
+  box-shadow: 0 4px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+  z-index: 4;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#skillBtn b {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+#skillCd {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+#skillBtn::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(rgba(22, 58, 82, 0.6) calc(var(--cd) * 360deg), transparent 0);
+  pointer-events: none;
+  -webkit-mask: radial-gradient(circle, transparent 64%, #000 66%);
+  mask: radial-gradient(circle, transparent 64%, #000 66%);
+}
+
+#skillBtn.cooling {
+  filter: saturate(0.4) brightness(0.9);
+}
+
+#skillBtn:active {
+  transform: translateX(-50%) translateY(2px);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+body.touch #skillBtn {
+  left: auto;
+  right: 44px;
+  bottom: 164px;
+  transform: none;
+  width: 80px;
+  height: 80px;
+}
+
+body.touch #skillBtn b {
+  font-size: 11.5px;
+}
+
+body.touch #skillBtn:active {
+  transform: translateY(2px);
+}
+
+body.touch #weaponChip {
+  top: 168px;
+  left: 8px;
+  max-width: 60vw;
+  font-size: 10px;
+  padding: 2px 10px 2px 6px;
+}
+
+body.touch #weaponChip b {
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .panel {
+    gap: 8px;
+    padding: 10px 11px;
+  }
+  .weapon-grid {
+    grid-template-columns: 1fr;
+    max-height: 236px;
+  }
+  .two-col {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wc-icon {
+    width: 42px;
+    height: 42px;
+  }
+  .wc-body b {
+    font-size: 12.5px;
+  }
+  .wtab {
+    font-size: 11.5px;
+    padding: 4px 9px 5px;
+  }
+  .weapon-blurb {
+    font-size: 10.5px;
+  }
+  #weaponChip {
+    top: 38px;
+    left: 8px;
+    max-width: 56vw;
+    font-size: 10.5px;
+    padding: 3px 10px 3px 6px;
+  }
+  #weaponChip b {
+    font-size: 11.5px;
+  }
+  #skillBtn {
+    bottom: 46px;
+    width: 64px;
+    height: 64px;
+  }
+  #skillCd {
+    font-size: 15px;
+  }
+  body.touch #weaponChip {
+    top: 168px;
+  }
+}
+
+@media (max-height: 560px) {
+  .weapon-grid {
+    max-height: 132px;
+  }
+  .wc-blurb {
+    display: none;
+  }
+  .wc-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .weapon-blurb {
+    display: none;
+  }
+  body.touch #skillBtn {
+    width: 68px;
+    height: 68px;
+    bottom: 150px;
+    right: 36px;
+  }
+  #skillBtn {
+    width: 60px;
+    height: 60px;
+  }
+}
+
+/* Keep the loadout panel inside the screen on every width (no sideways page scroll). */
+.title-wrap {
+  width: calc(100vw - 28px);
+  max-width: 700px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.panel {
+  width: 100%;
+  max-width: 700px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.top-row,
+.loadout,
+.weapon-box,
+.two-col,
+.skill-box,
+.perk-box-small,
+.perk-box,
+.wtabs {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.weapon-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.weapon-card {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.wc-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.skill-grid,
+.perk-box-small .perk-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.skill-card,
+.perk-card {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 700px) {
+  .weapon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .top-row {
+    gap: 10px;
+  }
+  .top-row #skinPreview {
+    width: 84px;
+    height: 100px;
+  }
+  .form label {
+    font-size: 12px;
+  }
+  .skill-grid,
+  .perk-box-small .perk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .logo {
+    font-size: 11.2vw;
+  }
+  #tagline {
+    font-size: 13px;
+  }
+}
+
+/* Touch hint: keep it readable and clear of the minimap, chips and leaderboard on phones. */
+body.touch #touchHint {
+  top: 200px;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: normal;
+  width: max-content;
+  max-width: 78vw;
+  text-align: center;
+  line-height: 1.3;
+  font-size: 11px;
+  padding: 5px 12px;
+  border-radius: 14px;
+}

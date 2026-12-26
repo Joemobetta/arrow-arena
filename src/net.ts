@@ -2,7 +2,18 @@
 import { Client, type Room } from "@colyseus/sdk";
 
 export type NetStatus = "reconnecting" | "reconnected" | "left" | "failed";
-export type NetEventName = "shot" | "hit" | "thud" | "respawn" | "roundStart" | "roundEnd";
+export type NetEventName =
+  | "shot"
+  | "hit"
+  | "thud"
+  | "swing"
+  | "explode"
+  | "chain"
+  | "reflect"
+  | "skill"
+  | "respawn"
+  | "roundStart"
+  | "roundEnd";
 
 export interface NetHandlers {
   onRoom(room: Room): void;
@@ -10,7 +21,19 @@ export interface NetHandlers {
   onStatus(status: NetStatus): void;
 }
 
-const ROOM_EVENTS: NetEventName[] = ["shot", "hit", "thud", "respawn", "roundStart", "roundEnd"];
+const ROOM_EVENTS: NetEventName[] = [
+  "shot",
+  "hit",
+  "thud",
+  "swing",
+  "explode",
+  "chain",
+  "reflect",
+  "skill",
+  "respawn",
+  "roundStart",
+  "roundEnd",
+];
 
 export class Net {
   readonly client: Client;
@@ -23,8 +46,8 @@ export class Net {
     this.client = new Client(`${proto}//${location.host}`);
   }
 
-  async join(name: string, skin: number, perk: number): Promise<Room> {
-    const room = await this.client.joinOrCreate("arena", { name, skin, perk });
+  async join(name: string, skin: number, perk: number, weapon: number, skill: number): Promise<Room> {
+    const room = await this.client.joinOrCreate("arena", { name, skin, perk, weapon, skill });
     this.attach(room);
     return room;
   }
@@ -44,7 +67,7 @@ export class Net {
     this.handlers.onRoom(room);
   }
 
-  sendInput(payload: { seq: number; mx: number; my: number; aim: number; draw: boolean }): void {
+  sendInput(payload: { seq: number; mx: number; my: number; aim: number; draw: boolean; skillSeq: number }): void {
     if (!this.room) return;
     try {
       this.room.send("input", payload);

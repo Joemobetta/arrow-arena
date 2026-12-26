@@ -12,12 +12,16 @@ import {
   SKIN_COUNT,
 } from "../../src/shared/constants";
 import { wrapPerk } from "../../src/shared/perks";
-import { ArenaState, ArrowState, PlayerState } from "./ArenaState";
+import { wrapSkill } from "../../src/shared/skills";
+import { wrapWeapon } from "../../src/shared/weapons";
+import { ArenaState, PlayerState, ProjectileState, TurretState } from "./ArenaState";
 
 export interface JoinOptions {
   name?: string;
   skin?: number;
   perk?: number | string;
+  weapon?: number | string;
+  skill?: number | string;
 }
 
 function cleanName(raw: unknown): string {
@@ -46,7 +50,6 @@ export class ArenaRoom extends Room {
   patchRate = 50;
 
   private sim = new ArenaSim();
-  private syncedIds = new Set<string>();
 
   onCreate(): void {
     this.autoDispose = true;
@@ -61,9 +64,11 @@ export class ArenaRoom extends Room {
   onJoin(client: Client, options: JoinOptions = {}): void {
     const name = cleanName(options?.name);
     const skin = cleanSkin(options?.skin);
-    // The selected perk: index into PERKS (0..PERK_COUNT-1), bad values fall back to the first perk.
+    // Loadout: bad values fall back (or wrap) to a valid perk, weapon and skill.
     const perk = wrapPerk(options?.perk);
-    this.sim.addHuman(client.sessionId, name, skin, perk);
+    const weapon = wrapWeapon(options?.weapon);
+    const skill = wrapSkill(options?.skill);
+    this.sim.addHuman(client.sessionId, name, skin, perk, weapon, skill);
     this.sim.balanceBots();
     this.syncState();
   }
@@ -109,16 +114,15 @@ export class ArenaRoom extends Room {
     for (const ev of events) {
       switch (ev.type) {
         case "shot":
-          this.broadcast("shot", ev);
-          break;
         case "hit":
-          this.broadcast("hit", ev);
-          break;
         case "thud":
-          this.broadcast("thud", ev);
-          break;
+        case "swing":
+        case "explode":
+        case "chain":
+        case "reflect":
+        case "skill":
         case "respawn":
-          this.broadcast("respawn", ev);
+          this.broadcast(ev.type, ev);
           break;
         case "roundStart":
           this.broadcast("roundStart", { round: ev.round });
@@ -150,6 +154,8 @@ export class ArenaRoom extends Room {
       sp.name = p.name;
       sp.skin = p.skin;
       sp.perk = p.perk;
+      sp.weapon = p.weapon;
+      sp.skill = p.skill;
       sp.bot = p.bot;
       sp.x = round2(p.x);
       sp.y = round2(p.y);
@@ -164,31 +170,60 @@ export class ArenaRoom extends Room {
       sp.spawnAge = round2(Math.min(99, p.spawnAnim / 1000));
       sp.shielded = p.protectIn > 0;
       sp.connected = p.connected;
+      sp.skillCooldown = round2(Math.max(0, p.skillCooldown) / 1000);
+      sp.shield = Math.max(0, Math.round(p.shieldHp));
+      sp.reflecting = p.reflectIn > 0;
+      sp.invulnerable = p.invulnIn > 0;
+      sp.frozen = p.slowIn > 0;
+      sp.stunned = p.stunIn > 0;
+      sp.burning = p.burnMs > 0;
+      sp.dashing = p.dashIn > 0;
     }
     st.humans = humans;
     for (const id of [...st.players.keys()]) {
       if (!sim.players.has(id)) st.players.delete(id);
     }
 
-    for (const [id, a] of sim.arrows) {
+    for (const [id, pr] of sim.projectiles) {
       const key = String(id);
-      let sa = st.arrows.get(key);
-      if (!sa) {
-        sa = new ArrowState();
-        st.arrows.set(key, sa);
+      let sp = st.projectiles.get(key);
+      if (!sp) {
+        sp = new ProjectileState();
+        st.projectiles.set(key, sp);
       }
-      sa.x = round2(a.x);
-      sa.y = round2(a.y);
-      sa.vx = round2(a.vx);
-      sa.vy = round2(a.vy);
-      sa.angle = round2(a.angle);
-      sa.skin = a.skin;
-      sa.chargePct = Math.round(a.charge * 100);
-      sa.stuck = a.stuck;
-      sa.ttl = round2(Math.max(0, a.stuck ? a.stuckIn : a.life) / 1000);
+      sp.x = round2(pr.x);
+      sp.y = round2(pr.y);
+      sp.vx = round2(pr.vx);
+      sp.vy = round2(pr.vy);
+      sp.angle = round2(pr.angle);
+      sp.skin = pr.skin;
+      sp.weapon = pr.weapon;
+      sp.kind = pr.kind;
+      sp.color = pr.color;
+      sp.size = round2(pr.size);
+      sp.chargePct = Math.round(pr.charge * 100);
+      sp.stuck = pr.stuck;
+      sp.ttl = round2(Math.max(0, pr.stuck ? Math.max(pr.stuckIn, pr.fuseMs > 0 ? pr.life : 0) : pr.life) / 1000);
     }
-    for (const key of [...st.arrows.keys()]) {
-      if (!sim.arrows.has(Number(key))) st.arrows.delete(key);
+    for (const key of [...st.projectiles.keys()]) {
+      if (!sim.projectiles.has(Number(key))) st.projectiles.delete(key);
+    }
+
+    for (const [id, t] of sim.turrets) {
+      const key = String(id);
+      let stt = st.turrets.get(key);
+      if (!stt) {
+        stt = new TurretState();
+        st.turrets.set(key, stt);
+      }
+      stt.x = round2(t.x);
+      stt.y = round2(t.y);
+      stt.angle = round2(t.angle);
+      stt.owner = t.owner;
+      stt.ttl = round2(Math.max(0, t.in) / 1000);
+    }
+    for (const key of [...st.turrets.keys()]) {
+      if (!sim.turrets.has(Number(key))) st.turrets.delete(key);
     }
   }
 }

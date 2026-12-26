@@ -3,6 +3,7 @@
 import {
   ARROW_RADIUS,
   FULL_DRAW_MS,
+  HIT_RADIUS_BONUS,
   MAX_HP,
   PLAYER_RADIUS,
   RESPAWN_MS,
@@ -158,5 +159,5 @@ export function respawnMsFor(perk: number): number {
 
 /** Distance from an archer's centre at which an arrow from this perk hits. */
 export function hitRadiusFor(perk: number): number {
-  return PLAYER_RADIUS + ARROW_RADIUS + perkOf(perk).hitBonus;
+  return PLAYER_RADIUS + ARROW_RADIUS + HIT_RADIUS_BONUS + perkOf(perk).hitBonus;
 }

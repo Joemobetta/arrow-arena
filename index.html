@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#2E9BD6" />
-    <meta name="description" content="Arrow Arena - a bright, cheerful multiplayer bow-and-arrow game. Draw, aim, let it fly!" />
-    <title>Arrow Arena - Draw. Aim. Let it fly!</title>
+    <meta name="description" content="Arrow Arena - a bright, cheerful multiplayer arena shooter with 44 weapons, skills and perks." />
+    <title>Arrow Arena - Pick a weapon. Let it fly!</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -31,7 +31,7 @@
             <path d="M8 48 Q26 10 56 12" fill="none" stroke="#163A52" stroke-width="10" stroke-linecap="round" />
             <path d="M8 48 Q26 10 56 12" fill="none" stroke="#FFD34E" stroke-width="5.5" stroke-linecap="round" />
             <path d="M4 44 L46 36" stroke="#163A52" stroke-width="8" stroke-linecap="round" />
-            <path d="M4 44 L46 36" stroke="#F0D393" stroke-width="3.6" stroke-linecap="round" />
+            <path d="M4 44 L46 36" fill="none" stroke="#F0D393" stroke-width="3.6" stroke-linecap="round" />
             <path d="M44 25 L62 35 L43 45 L47 35 Z" fill="#E6F0F7" stroke="#163A52" stroke-width="3.6" stroke-linejoin="round" />
             <path d="M8 36 L0 48 L14 46 Z" fill="#FF8A5C" stroke="#163A52" stroke-width="3" stroke-linejoin="round" />
             <path d="M12 46 L4 58 L18 54 Z" fill="#FFF1C9" stroke="#163A52" stroke-width="3" stroke-linejoin="round" />
@@ -39,24 +39,42 @@
           <span class="logo-word w1">Arrow</span>
           <span class="logo-word w2">Arena</span>
         </div>
-        <p class="tagline">Draw the bow. Aim true. Let it fly!</p>
+        <p class="tagline">Pick a weapon. Pick a skill. Let it fly!</p>
 
         <div class="panel">
-          <canvas id="skinPreview" width="264" height="300" aria-label="Your archer"></canvas>
-          <div class="form">
-            <label for="nameInput">Archer name</label>
-            <input id="nameInput" maxlength="14" placeholder="Type a name" autocomplete="off" autocapitalize="off" spellcheck="false" />
-            <div class="look-row">
-              <button id="lookPrev" class="mini" type="button" aria-label="Previous look">‹</button>
-              <span id="lookName">Sunny Scout</span>
-              <button id="lookNext" class="mini" type="button" aria-label="Next look">›</button>
+          <div class="top-row">
+            <canvas id="skinPreview" width="264" height="300" aria-label="Your fighter"></canvas>
+            <div class="form">
+              <label for="nameInput">Fighter name</label>
+              <input id="nameInput" maxlength="14" placeholder="Type a name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+              <div class="look-row">
+                <button id="lookPrev" class="mini" type="button" aria-label="Previous look">‹</button>
+                <span id="lookName">Sunny Scout</span>
+                <button id="lookNext" class="mini" type="button" aria-label="Next look">›</button>
+              </div>
+              <button id="playBtn" class="play" type="button">PLAY</button>
+              <div id="joinError" class="error hidden"></div>
             </div>
-            <button id="playBtn" class="play" type="button">PLAY</button>
-            <div id="joinError" class="error hidden"></div>
           </div>
-          <div class="perk-box">
-            <div class="perk-title">Perk <span>Pick one small edge for the round</span></div>
-            <div id="perkGrid" class="perk-grid" role="radiogroup" aria-label="Perk"></div>
+
+          <div class="loadout">
+            <div class="perk-box weapon-box">
+              <div class="perk-title">Weapon <span id="weaponCount">Pick one of 44 weapons for this round</span></div>
+              <div id="weaponTabs" class="wtabs" role="tablist" aria-label="Weapon class"></div>
+              <div id="weaponGrid" class="weapon-grid" role="radiogroup" aria-label="Weapon"></div>
+              <div id="weaponBlurb" class="weapon-blurb"></div>
+            </div>
+
+            <div class="two-col">
+              <div class="perk-box skill-box">
+                <div class="perk-title">Skill <span>One active ability with a cooldown</span></div>
+                <div id="skillGrid" class="skill-grid" role="radiogroup" aria-label="Skill"></div>
+              </div>
+              <div class="perk-box perk-box-small">
+                <div class="perk-title">Perk <span>One small edge for the round</span></div>
+                <div id="perkGrid" class="perk-grid" role="radiogroup" aria-label="Perk"></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -64,12 +82,13 @@
           <div class="how-desktop">
             <span><b>WASD</b> or arrows: move</span>
             <span><b>Mouse</b>: aim</span>
-            <span><b>Hold click</b>: draw the bow</span>
-            <span><b>Release</b>: shoot</span>
+            <span><b>Hold click</b>: charge, fire or swing</span>
+            <span><b>Q</b> or right click: skill</span>
           </div>
           <div class="how-touch">
             <span><b>Left thumb</b>: move</span>
-            <span><b>Right thumb</b>: drag to aim, release to shoot</span>
+            <span><b>Right thumb</b>: hold to aim and attack</span>
+            <span><b>SKILL</b> button: use your skill</span>
           </div>
         </div>
 
@@ -77,7 +96,7 @@
           <button id="touchToggle" class="pill-btn" type="button">Touch controls: off</button>
           <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
         </div>
-        <p class="foot">2 minute rounds · 100 HP · 3 full-draw hits to knock out · pick a perk · no login needed</p>
+        <p class="foot">2 minute rounds · 100 HP · 44 weapons · 5 skills · 6 perks · bots fill the room · no login needed</p>
       </div>
     </div>
 
@@ -106,17 +125,23 @@
       <canvas id="minimap" width="360" height="270" aria-label="Minimap"></canvas>
 
       <div id="perkChip" title="Your perk for this round"><i id="perkDot"></i><b id="perkChipName">Swift</b><span id="perkChipDesc">Move 15% faster.</span></div>
+      <div id="weaponChip" title="Your weapon for this round"><i id="weaponDot"></i><b id="weaponChipName">Recruit Bow</b><span id="weaponChipDesc">Hold to charge</span></div>
+
+      <button id="skillBtn" type="button" aria-label="Use skill">
+        <span id="skillCd">Q</span>
+        <b id="skillName">Dash</b>
+      </button>
 
       <div id="respawnMsg" class="hidden">Knocked out! Back in <b id="respawnSec">3.5</b>s</div>
-      <div id="keyHint">WASD move · Mouse aim · Hold click to draw · Release to shoot</div>
-      <div id="touchHint">Left thumb: move · Right thumb: drag to aim, release to shoot</div>
+      <div id="keyHint">WASD move · Mouse aim · Hold click to attack · Q skill</div>
+      <div id="touchHint">Left thumb: move · Right thumb: hold to aim and attack · Tap SKILL</div>
     </div>
 
     <div id="hurtVignette"></div>
 
     <div id="banner" class="hidden">
       <div id="bannerTitle">Round 1</div>
-      <div id="bannerSub">Draw your bow!</div>
+      <div id="bannerSub">Attack!</div>
     </div>
 
     <!-- Round scoreboard -->

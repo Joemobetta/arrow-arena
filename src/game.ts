@@ -2,7 +2,6 @@
 import type { Room } from "@colyseus/sdk";
 import {
   DRAW_SLOW,
-  FULL_DRAW_MS,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   SPAWN_ANIM_MS,
@@ -12,7 +11,9 @@ import {
 } from "./shared/constants";
 import { BUSHES, ROCKS, WALLS } from "./shared/map";
 import { moveCircle } from "./shared/physics";
-import { moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
+import { maxHpFor, moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
+import { skillOf } from "./shared/skills";
+import { isCharge, weaponOf, type WeaponKind, type WeaponDef } from "./shared/weapons";
 import type { RankingRow } from "./shared/sim";
 import { Sfx } from "./audio";
 import { Input } from "./input";
@@ -21,8 +22,8 @@ import { drawArcher, type ArcherPose } from "./render/character";
 import { OUT, circle, clamp01, ellipse, fillRR, mixColor } from "./render/draw";
 import { Particles } from "./render/particles";
 import { skinOf } from "./render/skins";
+import { drawExplosion, drawProjectile, drawSwingArc, drawTurret } from "./render/weapons";
 import {
-  drawArrow,
   drawBush,
   drawIsland,
   drawMinimap,
@@ -36,6 +37,8 @@ interface PlayerView {
   name: string;
   skin: number;
   perk: number;
+  weapon: number;
+  skill: number;
   bot: boolean;
   x: number;
   y: number;
@@ -50,17 +53,37 @@ interface PlayerView {
   spawnAge: number;
   shielded: boolean;
   connected: boolean;
+  skillCooldown: number;
+  shield: number;
+  reflecting: boolean;
+  invulnerable: boolean;
+  frozen: boolean;
+  stunned: boolean;
+  burning: boolean;
+  dashing: boolean;
 }
 
-interface ArrowView {
+interface ProjectileView {
   x: number;
   y: number;
   vx: number;
   vy: number;
   angle: number;
   skin: number;
+  weapon: number;
+  kind: WeaponKind;
+  color: string;
+  size: number;
   chargePct: number;
   stuck: boolean;
+  ttl: number;
+}
+
+interface TurretView {
+  x: number;
+  y: number;
+  angle: number;
+  owner: string;
   ttl: number;
 }
 
@@ -71,7 +94,8 @@ interface StateView {
   phaseTotal: number;
   humans: number;
   players: Map<string, PlayerView>;
-  arrows: Map<string, ArrowView>;
+  projectiles: Map<string, ProjectileView>;
+  turrets: Map<string, TurretView>;
 }
 
 interface Visual {
@@ -92,17 +116,51 @@ interface Visual {
   hadHit: number;
 }
 
-interface ArrowVisual {
+interface ProjectileVisual {
   x: number;
   y: number;
   tx: number;
   ty: number;
   angle: number;
   skin: number;
+  weapon: number;
+  kind: WeaponKind;
+  color: string;
+  size: number;
   charge: number;
   stuck: boolean;
   stuckAt: number;
   ttl: number;
+}
+
+interface SlashFx {
+  x: number;
+  y: number;
+  angle: number;
+  arc: number;
+  range: number;
+  color: string;
+  t: number;
+  life: number;
+}
+
+interface BoomFx {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  t: number;
+  life: number;
+}
+
+interface ChainFx {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  color: string;
+  t: number;
+  life: number;
 }
 
 export interface GameUi {
@@ -164,10 +222,11 @@ export class Game {
   private seq = 0;
   private sendAcc = 0;
   private lastSent = { draw: false, mx: 0, my: 0 };
+  private lastSentSkill = 0;
   private lastSentAt = 0;
   private aim = 0;
   private lastAim = 0;
-  private drawingNow = false;
+  private attackingNow = false;
 
   // prediction and camera
   private pred = { x: 800, y: 600 };
@@ -178,7 +237,10 @@ export class Game {
 
   // visuals
   private visuals = new Map<string, Visual>();
-  private arrowVis = new Map<string, ArrowVisual>();
+  private projectileVis = new Map<string, ProjectileVisual>();
+  private slashes: SlashFx[] = [];
+  private booms: BoomFx[] = [];
+  private chains: ChainFx[] = [];
   private particles = new Particles();
   private names = new Map<string, string>();
   private time = 0;
@@ -192,7 +254,7 @@ export class Game {
   private lastTouchClass = false;
 
   // HUD caches
-  private hudCache = { timer: "", round: "", hp: -1, hpColor: "", ko: -1, board: "", respawn: "", hints: "", next: "", perk: -1, touch: false };
+  private hudCache = { timer: "", round: "", hp: -1, hpColor: "", ko: -1, board: "", respawn: "", hints: "", next: "", perk: -1, weapon: -1, skill: "", touch: false };
 
   // DOM
   private elHud = byId("hud");
@@ -208,6 +270,13 @@ export class Game {
   private elPerkDot = byId("perkDot");
   private elPerkChipName = byId("perkChipName");
   private elPerkChipDesc = byId("perkChipDesc");
+  private elWeaponChip = byId("weaponChip");
+  private elWeaponDot = byId("weaponDot");
+  private elWeaponChipName = byId("weaponChipName");
+  private elWeaponChipDesc = byId("weaponChipDesc");
+  private elSkillBtn = byId<HTMLButtonElement>("skillBtn");
+  private elSkillName = byId("skillName");
+  private elSkillCd = byId("skillCd");
   private elMinimap = byId<HTMLCanvasElement>("minimap");
   private elRespawn = byId("respawnMsg");
   private elRespawnSec = byId("respawnSec");
@@ -238,6 +307,11 @@ export class Game {
       // Send the release right away so the shot feels instant.
       this.sendAcc = 1;
     };
+    this.elSkillBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pressSkill();
+    });
     this.input.mouseX = window.innerWidth / 2 + 120;
     this.input.mouseY = window.innerHeight / 2;
 
@@ -251,9 +325,16 @@ export class Game {
     this.resize();
   }
 
-  async join(name: string, skin: number, perk: number): Promise<void> {
+  async join(name: string, skin: number, perk: number, weapon = 0, skill = 0): Promise<void> {
     this.sfx.unlock();
-    await this.net.join(name, skin, perk);
+    await this.net.join(name, skin, perk, weapon, skill);
+  }
+
+  /** Fire the skill button (the DOM button and the keyboard both call this). */
+  pressSkill(): void {
+    this.input.pressSkill();
+    this.sfx.unlock();
+    this.sfx.click();
   }
 
   async leave(): Promise<void> {
@@ -278,15 +359,21 @@ export class Game {
     this.meId = room.sessionId;
     this.attached = true;
     this.visuals.clear();
-    this.arrowVis.clear();
+    this.projectileVis.clear();
+    this.slashes = [];
+    this.booms = [];
+    this.chains = [];
     this.particles.clear();
     this.predReady = false;
     this.needSnap = true;
     this.lastSent = { draw: false, mx: 0, my: 0 };
+    this.lastSentSkill = this.input.skillSeq;
     this.hitMarker.t = 0;
     this.hurt = 0;
     this.shake = 0;
     this.hudCache.perk = -1;
+    this.hudCache.weapon = -1;
+    this.hudCache.skill = "";
     this.stateReady = false;
     this.hideRoundEnd();
     this.input.setEnabled(true);
@@ -312,9 +399,10 @@ export class Game {
     this.predReady = false;
     this.needSnap = true;
     this.hintUntil = this.time + 10;
+    const myWeapon = weaponOf(me?.weapon ?? 0);
     this.showBanner(
       `Round ${state.round}`,
-      state.phase === "playing" ? "Draw your bow!" : "Next round is starting soon",
+      state.phase === "playing" ? `${myWeapon.name} is ready!` : "Next round is starting soon",
       2200,
     );
   }
@@ -378,8 +466,15 @@ export class Game {
     switch (type) {
       case "shot": {
         const own = p.owner === this.meId;
-        this.sfx.twang(clamp(Number(p.charge) || 0, 0, 1), own);
+        const kind = String(p.kind || "arrow");
+        if (p.turret) {
+          if (own || Math.random() < 0.45) this.sfx.shoot("bullet", own);
+          break;
+        }
+        this.sfx.shoot(kind, own);
         if (!own) this.particles.dust(p.x, p.y);
+        const v = this.visuals.get(p.owner);
+        if (v && kind !== "arrow" && kind !== "bolt" && kind !== "flame") v.recoil = 1;
         break;
       }
       case "hit": {
@@ -404,7 +499,7 @@ export class Game {
           if (p.shooter === this.meId) {
             // Toast above already says it.
           } else if (p.shooter) {
-            this.toast(`${shooterName} (${shooterPerk}) knocked out ${victimName}`, "grey");
+            this.toast(`${shooterName} knocked out ${victimName}`, "grey");
           } else {
             this.toast(`${victimName} was knocked out`, "grey");
           }
@@ -418,12 +513,71 @@ export class Game {
         this.sfx.thud();
         break;
       }
+      case "swing": {
+        const own = p.owner === this.meId;
+        const v = this.visuals.get(p.owner);
+        if (v) v.recoil = 1;
+        this.slashes.push({
+          x: p.x,
+          y: p.y,
+          angle: Number(p.angle) || 0,
+          arc: Number(p.arc) || 1.6,
+          range: Number(p.range) || 90,
+          color: String(p.color || "#FFD34E"),
+          t: 0,
+          life: 0.24,
+        });
+        this.sfx.swing(own);
+        break;
+      }
+      case "explode": {
+        this.booms.push({
+          x: p.x,
+          y: p.y,
+          radius: Number(p.radius) || 90,
+          color: String(p.color || "#FF8A3D"),
+          t: 0,
+          life: 0.46,
+        });
+        this.sfx.boom();
+        const d = Math.hypot(p.x - this.pred.x, p.y - this.pred.y);
+        if (d < 540) this.shake = Math.max(this.shake, 0.4 * (1 - d / 540));
+        break;
+      }
+      case "chain": {
+        this.chains.push({
+          x0: p.x0,
+          y0: p.y0,
+          x1: p.x1,
+          y1: p.y1,
+          color: String(p.color || "#FFE066"),
+          t: 0,
+          life: 0.26,
+        });
+        break;
+      }
+      case "reflect": {
+        this.particles.hitSpark(p.x, p.y, "#FFE066", false);
+        this.sfx.reflect();
+        break;
+      }
+      case "skill": {
+        const own = p.id === this.meId;
+        this.particles.sparkle(p.x, p.y - 30);
+        if (own) this.sfx.skill();
+        break;
+      }
+      case "respawn":
+        break;
       case "roundStart": {
         const round = Number(p.round) || 1;
         this.hideRoundEnd();
-        this.showBanner(`Round ${round}`, "Draw your bow!", 1900);
+        this.showBanner(`Round ${round}`, "Attack!", 1900);
         this.sfx.roundStart();
         this.particles.clear();
+        this.slashes = [];
+        this.booms = [];
+        this.chains = [];
         this.hitMarker.t = 0;
         this.hintUntil = this.time + 8;
         break;
@@ -454,8 +608,8 @@ export class Game {
       .map((r, i) => {
         const cls = r.id === this.meId ? "me" : r.bot ? "bot" : "";
         const badge = i < 3 ? medals[i] : `${i + 1}`;
-        const pk = perkOf(r.perk ?? 0);
-        return `<li class="${cls}"><span class="rk">${badge}</span><span class="nm">${escapeHtml(r.name)}${r.id === this.meId ? " (you)" : ""}</span><span class="pk" style="color:${pk.color}">${escapeHtml(pk.name)}</span><span class="sc">${r.score}</span></li>`;
+        const wk = weaponOf(r.weapon ?? 0);
+        return `<li class="${cls}"><span class="rk">${badge}</span><span class="nm">${escapeHtml(r.name)}${r.id === this.meId ? " (you)" : ""}</span><span class="pk" style="color:${wk.color}">${escapeHtml(wk.name)}</span><span class="sc">${r.score}</span></li>`;
       })
       .join("");
     this.elRoundEnd.classList.remove("hidden");
@@ -509,7 +663,8 @@ export class Game {
     this.updateInputAndSend(me, state, dt);
     this.updateOwnPrediction(me, state, dt);
     this.updateVisuals(state, dt);
-    this.updateArrows(state, dt);
+    this.updateProjectiles(state, dt);
+    this.updateFx(dt);
     this.particles.update(dt);
     this.updateCamera(dt, me);
     this.render(state);
@@ -539,22 +694,28 @@ export class Game {
         this.lastAim = this.aim;
       }
     }
-    this.drawingNow = alive && inp.drawing;
+    this.attackingNow = alive && inp.attack;
 
     const payload = {
       seq: ++this.seq,
       mx: alive ? inp.moveX : 0,
       my: alive ? inp.moveY : 0,
       aim: this.aim,
-      draw: this.drawingNow,
+      draw: this.attackingNow,
+      skillSeq: inp.skillSeq,
     };
     this.sendAcc += dt;
-    const changed = payload.draw !== this.lastSent.draw || payload.mx !== this.lastSent.mx || payload.my !== this.lastSent.my;
+    const changed =
+      payload.draw !== this.lastSent.draw ||
+      payload.mx !== this.lastSent.mx ||
+      payload.my !== this.lastSent.my ||
+      payload.skillSeq !== this.lastSentSkill;
     const stale = (performance.now() - this.lastSentAt) / 1000 > 0.25;
     if (this.sendAcc >= 1 / 32 || changed || stale) {
       this.net.sendInput(payload);
       this.sendAcc = 0;
       this.lastSent = { draw: payload.draw, mx: payload.mx, my: payload.my };
+      this.lastSentSkill = payload.skillSeq;
       this.lastSentAt = performance.now();
     }
   }
@@ -591,7 +752,8 @@ export class Game {
       mx /= len;
       my /= len;
     }
-    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (this.drawingNow ? DRAW_SLOW : 1);
+    const charging = this.attackingNow && isCharge(weaponOf(me.weapon));
+    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (charging ? DRAW_SLOW : 1);
     const pos = moveCircle(this.pred.x, this.pred.y, PLAYER_RADIUS, mx * speed * dt, my * speed * dt);
     this.pred.x = pos.x;
     this.pred.y = pos.y;
@@ -721,12 +883,12 @@ export class Game {
     }
   }
 
-  private updateArrows(state: StateView, dt: number): void {
+  private updateProjectiles(state: StateView, dt: number): void {
     const seen = new Set<string>();
     const k = 1 - Math.exp(-dt * 32);
-    for (const [key, a] of state.arrows) {
+    for (const [key, a] of state.projectiles) {
       seen.add(key);
-      let va = this.arrowVis.get(key);
+      let va = this.projectileVis.get(key);
       if (!va) {
         va = {
           x: a.x,
@@ -735,12 +897,16 @@ export class Game {
           ty: a.y,
           angle: a.angle,
           skin: a.skin,
+          weapon: a.weapon,
+          kind: a.kind,
+          color: a.color,
+          size: a.size,
           charge: a.chargePct / 100,
           stuck: a.stuck,
           stuckAt: this.time,
           ttl: a.ttl,
         };
-        this.arrowVis.set(key, va);
+        this.projectileVis.set(key, va);
       }
       if (a.stuck) {
         if (!va.stuck) {
@@ -750,20 +916,43 @@ export class Game {
           va.y = a.y;
         }
         va.ttl = a.ttl;
+        va.angle = a.angle;
+        va.kind = a.kind;
+        va.color = a.color;
+        va.size = a.size;
       } else {
         va.stuck = false;
         va.angle = a.angle;
         va.skin = a.skin;
+        va.weapon = a.weapon;
+        va.kind = a.kind;
+        va.color = a.color;
+        va.size = a.size;
         va.charge = a.chargePct / 100;
         va.tx = a.x + a.vx * 0.03;
         va.ty = a.y + a.vy * 0.03;
-        va.x += (va.tx - va.x) * k;
-        va.y += (va.ty - va.y) * k;
+        const d = Math.hypot(va.tx - va.x, va.ty - va.y);
+        if (d > 260) {
+          va.x = a.x;
+          va.y = a.y;
+        } else {
+          va.x += (va.tx - va.x) * k;
+          va.y += (va.ty - va.y) * k;
+        }
       }
     }
-    for (const key of [...this.arrowVis.keys()]) {
-      if (!seen.has(key)) this.arrowVis.delete(key);
+    for (const key of [...this.projectileVis.keys()]) {
+      if (!seen.has(key)) this.projectileVis.delete(key);
     }
+  }
+
+  private updateFx(dt: number): void {
+    for (const f of this.slashes) f.t += dt;
+    for (const f of this.booms) f.t += dt;
+    for (const f of this.chains) f.t += dt;
+    this.slashes = this.slashes.filter((f) => f.t < f.life);
+    this.booms = this.booms.filter((f) => f.t < f.life);
+    this.chains = this.chains.filter((f) => f.t < f.life);
   }
 
   private updateCamera(dt: number, me: PlayerView | null): void {
@@ -833,35 +1022,151 @@ export class Game {
         labels.push({ x: v.x, y: v.y, p, isMe });
       }
     }
+    for (const t of state.turrets.values()) {
+      const owner = state.players.get(t.owner);
+      const col = skillOf(owner?.skill ?? 4).color;
+      ents.push({ y: t.y + 8, draw: () => drawTurret(ctx, t.x, t.y, t.angle, col, t.ttl, this.time) });
+    }
     ents.sort((a, b) => a.y - b.y);
     for (const e of ents) e.draw();
 
-    // Shield bubble for spawn protection
+    // Status auras: spawn protection, shield bubble, reflect, dash glow, freeze, burn, stun
     for (const [id, p] of state.players) {
       const v = this.visuals.get(id);
-      if (!v || !p.alive || !p.shielded) continue;
+      if (!v || !p.alive) continue;
       ctx.save();
-      ctx.strokeStyle = "rgba(170,236,255,0.85)";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([10, 9]);
-      ctx.lineDashOffset = -this.time * 30;
-      ctx.beginPath();
-      ctx.arc(v.x, v.y - 38, 46, 0, Math.PI * 2);
-      ctx.stroke();
+      if (p.shielded) {
+        ctx.strokeStyle = "rgba(170,236,255,0.85)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 9]);
+        ctx.lineDashOffset = -this.time * 30;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y - 38, 46, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (p.shield > 0) {
+        const frac = clamp01(p.shield / 60);
+        circle(ctx, v.x, v.y - 38, 48, "rgba(166,227,107,0.16)", "rgba(166,227,107,0.95)", 3.5);
+        ctx.strokeStyle = "#FFE066";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(v.x, v.y - 38, 53, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+      }
+      if (p.reflecting) {
+        ctx.strokeStyle = "rgba(255,224,102,0.95)";
+        ctx.lineWidth = 4;
+        ctx.setLineDash([12, 8]);
+        ctx.lineDashOffset = this.time * 60;
+        circle(ctx, v.x, v.y - 38, 54, undefined, "rgba(255,224,102,0.95)", 4);
+        ctx.setLineDash([]);
+        const a = this.time * 6;
+        for (let i = 0; i < 3; i++) {
+          const ang = a + (i * Math.PI * 2) / 3;
+          circle(ctx, v.x + Math.cos(ang) * 54, v.y - 38 + Math.sin(ang) * 54, 4.5, "#FFFFFF", OUT, 2);
+        }
+      }
+      if (p.invulnerable || p.dashing) {
+        ctx.strokeStyle = "rgba(255,255,255,0.9)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y - 38, 40 + Math.sin(this.time * 30) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (p.frozen) {
+        ellipse(ctx, v.x, v.y + 2, 28, 10, "rgba(159,232,255,0.4)");
+        ctx.strokeStyle = "#C9F3FF";
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i < 3; i++) {
+          const a = this.time * 1.5 + (i * Math.PI * 2) / 3;
+          const sx = v.x + Math.cos(a) * 24;
+          const sy = v.y - 46 + Math.sin(a) * 10;
+          ctx.beginPath();
+          ctx.moveTo(sx - 4, sy);
+          ctx.lineTo(sx + 4, sy);
+          ctx.moveTo(sx, sy - 4);
+          ctx.lineTo(sx, sy + 4);
+          ctx.stroke();
+        }
+      }
+      if (p.burning) {
+        for (let i = 0; i < 3; i++) {
+          const ft = (this.time * 3 + i * 0.37) % 1;
+          const fx = v.x + Math.sin(this.time * 9 + i * 2.1) * 12;
+          const fy = v.y - 70 - ft * 34;
+          ctx.globalAlpha = 1 - ft;
+          circle(ctx, fx, fy, 6 * (1 - ft * 0.5), i % 2 === 0 ? "#FF8A3D" : "#FFE066");
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (p.stunned) {
+        for (let i = 0; i < 3; i++) {
+          const a = this.time * 5 + (i * Math.PI * 2) / 3;
+          const sx = v.x + Math.cos(a) * 22;
+          const sy = v.y - 96 + Math.sin(a) * 6;
+          ctx.fillStyle = "#FFE066";
+          ctx.strokeStyle = OUT;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const rr2 = k % 2 === 0 ? 5 : 2.2;
+            const ang = (k * Math.PI) / 4 - Math.PI / 2;
+            const px = sx + Math.cos(ang) * rr2;
+            const py = sy + Math.sin(ang) * rr2;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 
-    // Arrows: stuck ones first, then flying ones on top
-    for (const a of this.arrowVis.values()) {
+    // Shots: stuck ones first, then flying ones on top
+    for (const a of this.projectileVis.values()) {
       if (!a.stuck) continue;
-      const grow = clamp01((this.time - a.stuckAt) / 0.12);
       const alpha = a.ttl < 0.5 ? clamp01(a.ttl / 0.5) : 1;
-      drawArrow(ctx, a.x + (1 - grow) * 5 * Math.cos(a.angle), a.y + (1 - grow) * 5 * Math.sin(a.angle), a.angle, a.skin, a.charge, true, alpha);
+      drawProjectile(ctx, a.kind, a.x, a.y, a.angle, a.color, a.size, true, a.charge, this.time, alpha);
     }
-    for (const a of this.arrowVis.values()) {
+    for (const a of this.projectileVis.values()) {
       if (a.stuck) continue;
-      drawArrow(ctx, a.x, a.y, a.angle, a.skin, a.charge, false, 1);
+      drawProjectile(ctx, a.kind, a.x, a.y, a.angle, a.color, a.size, false, a.charge, this.time, 1);
     }
+
+    // Chain lightning, explosions and melee swing arcs on top of the shots
+    for (const f of this.chains) {
+      const k = clamp01(f.t / f.life);
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const nx = -(f.y1 - f.y0);
+      const ny = f.x1 - f.x0;
+      const len = Math.hypot(nx, ny) || 1;
+      for (const pass of [
+        [OUT, 9],
+        [f.color, 4.5],
+      ] as const) {
+        ctx.strokeStyle = pass[0];
+        ctx.lineWidth = pass[1];
+        ctx.beginPath();
+        ctx.moveTo(f.x0, f.y0);
+        for (let i = 1; i < 5; i++) {
+          const t = i / 5;
+          const off = (i % 2 === 0 ? 1 : -1) * 10 * (1 - k);
+          ctx.lineTo(f.x0 + (f.x1 - f.x0) * t + (nx / len) * off, f.y0 + (f.y1 - f.y0) * t + (ny / len) * off);
+        }
+        ctx.lineTo(f.x1, f.y1);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (const f of this.booms) drawExplosion(ctx, f.x, f.y, f.radius, f.color, f.t / f.life);
+    for (const f of this.slashes) drawSwingArc(ctx, f.x, f.y, f.angle, f.arc, f.range, f.color, f.t / f.life);
 
     this.particles.draw(ctx);
 
@@ -902,7 +1207,8 @@ export class Game {
   }
 
   private makePose(p: PlayerView, v: Visual, dead: number): ArcherPose {
-    const drawing = p.drawing && p.alive;
+    const wpn = weaponOf(p.weapon);
+    const drawing = p.drawing && p.alive && isCharge(wpn);
     return {
       skin: p.skin,
       aim: v.aim,
@@ -916,6 +1222,7 @@ export class Game {
       dead,
       spawn: clamp01((this.time - v.spawnAt) / (SPAWN_ANIM_MS / 1000)),
       blink: blinkAt(this.time, v.phase),
+      weapon: p.weapon,
     };
   }
 
@@ -1068,7 +1375,7 @@ export class Game {
       const d = Math.hypot(dx, dy);
       const ang = d > 4 ? Math.atan2(dy, dx) : this.aim;
       circle(ctx, ox, oy, 46, "rgba(20,44,64,0.24)", "rgba(255,255,255,0.8)", 3.5);
-      if (inp.drawing) {
+      if (inp.attack) {
         const ux = Math.cos(ang);
         const uy = Math.sin(ang);
         const reach = Math.min(130, Math.max(58, d));
@@ -1133,7 +1440,7 @@ export class Game {
       ctx.lineTo(bx + 18, by);
       ctx.stroke();
       ctx.fillStyle = "rgba(255,255,255,0.9)";
-      ctx.fillText("DRAG TO AIM", bx, by + 66);
+      ctx.fillText("HOLD TO ATTACK", bx, by + 66);
     }
     ctx.restore();
   }
@@ -1170,14 +1477,47 @@ export class Game {
       this.elPerkChip.style.setProperty("--pk", pk.color);
     }
 
+    // Own weapon chip (name + short mechanic tags)
+    const myWeapon = me ? me.weapon : 0;
+    if (myWeapon !== c.weapon) {
+      c.weapon = myWeapon;
+      const wd = weaponOf(myWeapon);
+      this.elWeaponChipName.textContent = wd.name;
+      this.elWeaponChipDesc.textContent = describeWeaponShort(wd);
+      this.elWeaponDot.style.background = wd.color;
+      this.elWeaponChip.style.setProperty("--wc", wd.color);
+    }
+
+    // Skill button (keyboard hint or cooldown)
+    const mySkillIdx = me ? me.skill : 0;
+    const skDef = skillOf(mySkillIdx);
+    const cd = me ? Math.max(0, me.skillCooldown) : 0;
+    const cdKey = `${mySkillIdx}:${this.input.touchMode ? "t" : "d"}:${cd <= 0 ? "ready" : Math.ceil(cd)}`;
+    if (cdKey !== c.skill) {
+      c.skill = cdKey;
+      this.elSkillName.textContent = skDef.short;
+      this.elSkillBtn.style.setProperty("--sk", skDef.color);
+      this.elSkillBtn.classList.toggle("cooling", cd > 0);
+      this.elSkillBtn.setAttribute("aria-label", `${skDef.name}: ${skDef.blurb}`);
+      if (cd > 0) {
+        this.elSkillCd.textContent = `${Math.ceil(cd)}`;
+        this.elSkillBtn.style.setProperty("--cd", `${clamp01(cd / (skDef.cooldownMs / 1000))}`);
+      } else {
+        this.elSkillCd.textContent = this.input.touchMode ? "" : "Q";
+        this.elSkillBtn.style.setProperty("--cd", "0");
+      }
+    }
+
     // Health and KOs
+    const maxHp = maxHpFor(me?.perk ?? 0);
     const hp = me ? Math.round(me.hp) : 0;
     if (hp !== c.hp) {
       c.hp = hp;
-      this.elHpFill.style.width = `${clamp(hp, 0, 100)}%`;
+      this.elHpFill.style.width = `${clamp((hp / maxHp) * 100, 0, 100)}%`;
       this.elHpText.textContent = String(hp);
     }
-    const hpColor = hp > 55 ? "linear-gradient(180deg,#8BE05F,#4FB53C)" : hp > 28 ? "linear-gradient(180deg,#FFE066,#F2B02E)" : "linear-gradient(180deg,#FF8A6B,#E2483C)";
+    const hpFrac = hp / maxHp;
+    const hpColor = hpFrac > 0.55 ? "linear-gradient(180deg,#8BE05F,#4FB53C)" : hpFrac > 0.28 ? "linear-gradient(180deg,#FFE066,#F2B02E)" : "linear-gradient(180deg,#FF8A6B,#E2483C)";
     if (hpColor !== c.hpColor) {
       c.hpColor = hpColor;
       this.elHpFill.style.background = hpColor;
@@ -1190,7 +1530,7 @@ export class Game {
 
     // Leaderboard
     const rows = [...state.players.entries()]
-      .map(([id, p]) => ({ id, name: p.name, score: p.score, skin: p.skin, perk: p.perk }))
+      .map(([id, p]) => ({ id, name: p.name, score: p.score, skin: p.skin, weapon: p.weapon }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     let shown = rows.slice(0, 6);
     const myIndex = rows.findIndex((r) => r.id === this.meId);
@@ -1199,8 +1539,8 @@ export class Game {
       .map((r) => {
         const rank = rows.indexOf(r) + 1;
         const sk = skinOf(r.skin);
-        const pk = perkOf(r.perk);
-        return `<li class="${r.id === this.meId ? "me" : ""}"><span class="rk">${rank}</span><i style="background:${sk.tunic}"></i><span class="nm">${escapeHtml(r.name)}</span><span class="pk" style="color:${pk.color}">${escapeHtml(pk.short)}</span><span class="sc">${r.score}</span></li>`;
+        const wd = weaponOf(r.weapon);
+        return `<li class="${r.id === this.meId ? "me" : ""}"><span class="rk">${rank}</span><i style="background:${sk.tunic}"></i><span class="nm">${escapeHtml(r.name)}</span><span class="pk" style="color:${wd.color}" title="${escapeHtml(wd.name)}">${escapeHtml(shortWeaponName(wd.name))}</span><span class="sc">${r.score}</span></li>`;
       })
       .join("");
     if (board !== c.board) {
@@ -1281,12 +1621,30 @@ function drawNamePlate(ctx: CanvasRenderingContext2D, x: number, y: number, p: P
   const bh = 6.5;
   const by = top + 13;
   fillRR(ctx, x - bw / 2 - 1.5, by - 1.5, bw + 3, bh + 3, 4.5, "rgba(24,56,79,0.8)");
-  const frac = clamp01(p.hp / 100);
+  const frac = clamp01(p.hp / maxHpFor(p.perk));
   if (frac > 0) {
     const col = frac > 0.55 ? "#7FE05A" : frac > 0.28 ? "#FFD34E" : "#FF6B5A";
     fillRR(ctx, x - bw / 2, by, Math.max(2, bw * frac), bh, 3.2, col);
   }
   ctx.restore();
+}
+
+function shortWeaponName(name: string): string {
+  const first = name.split(" ")[0];
+  return first.length > 9 ? first.slice(0, 8) + "…" : first;
+}
+
+function describeWeaponShort(w: WeaponDef): string {
+  const parts: string[] = [];
+  if (w.chargeMs > 0) parts.push("Hold to charge");
+  else if (w.meleeRange > 0) parts.push("Hold to swing");
+  else parts.push("Hold to fire");
+  if (w.explodeRadius > 0) parts.push("splash");
+  if (w.chain > 0) parts.push("chain");
+  if (w.returnToOwner) parts.push("returns");
+  if (w.burnDps > 0) parts.push("burn");
+  if (w.freezeMs > 0) parts.push("freeze");
+  return parts.join(" · ");
 }
 
 function escapeHtml(s: string): string {

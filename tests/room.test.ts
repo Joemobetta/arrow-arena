@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createGameServer } from "../server/app";
 import { PERK_COUNT, maxHpFor, wrapPerk } from "../src/shared/perks";
+import { SKILL_COUNT, wrapSkill } from "../src/shared/skills";
+import { WEAPON_COUNT, wrapWeapon } from "../src/shared/weapons";
 
 // Colyseus pulls in @pm2/io for its stats metrics. @pm2/io posts on process.send, which is
 // vitest's own worker channel. Removing it for this test process keeps the worker clean.
@@ -215,6 +217,77 @@ describe("ArenaRoom over a real connection", () => {
     await waitFor(() => (room3.state as any)?.players?.has(room3.sessionId), "key perk join");
     expect((room3.state as any).players.get(room3.sessionId).perk).toBe(wrapPerk("secondwind"));
     await room3.leave(true);
+  }, 20000);
+
+
+  it("keeps the weapon and skill a player picked and gives bots a mix of weapons and skills", async () => {
+    const c = await newClient();
+    const room = await c.joinOrCreate("arena", { name: "Loaded", skin: 1, weapon: "bazooka", skill: "shield" });
+    await waitFor(() => count(room) >= 6, "loadout room to fill");
+
+    const state = room.state as any;
+    await waitFor(() => state.players.get(room.sessionId)?.weapon === wrapWeapon("bazooka"), "weapon in state");
+    const me = state.players.get(room.sessionId);
+    expect(me.weapon).toBe(wrapWeapon("bazooka"));
+    expect(me.skill).toBe(wrapSkill("shield"));
+    expect(me.skillCooldown).toBe(0);
+    expect(me.shield).toBe(0);
+
+    // Bots have valid weapons and skills, and the room holds a rotating mix.
+    const botWeapons = new Set<number>();
+    const botSkills = new Set<number>();
+    for (const p of state.players.values()) {
+      expect(p.weapon).toBeGreaterThanOrEqual(0);
+      expect(p.weapon).toBeLessThan(WEAPON_COUNT);
+      expect(p.skill).toBeGreaterThanOrEqual(0);
+      expect(p.skill).toBeLessThan(SKILL_COUNT);
+      if (p.bot) {
+        botWeapons.add(p.weapon);
+        botSkills.add(p.skill);
+      }
+    }
+    expect(botWeapons.size).toBeGreaterThanOrEqual(3);
+    expect(botSkills.size).toBeGreaterThanOrEqual(3);
+    await room.leave(true);
+
+    // Bad values wrap to a valid weapon and fall back to the first skill.
+    const c2 = await newClient();
+    const room2 = await c2.joinOrCreate("arena", { name: "OddLoad", skin: 0, weapon: 999, skill: "nonsense" });
+    await waitFor(() => (room2.state as any)?.players?.has(room2.sessionId), "odd loadout join");
+    const me2 = (room2.state as any).players.get(room2.sessionId);
+    expect(me2.weapon).toBe(999 % WEAPON_COUNT);
+    expect(me2.skill).toBe(0);
+    await room2.leave(true);
+  }, 20000);
+
+  it("fires a gun on hold and triggers a skill from the skill press", async () => {
+    const c = await newClient();
+    const room = await c.joinOrCreate("arena", { name: "Gunner", skin: 0, weapon: "peashooter", skill: "heal" });
+    await waitFor(() => (room.state as any)?.players?.has(room.sessionId), "state sync");
+
+    let shot: any = null;
+    let skill: any = null;
+    room.onMessage("shot", (payload: any) => {
+      if (payload.owner === room.sessionId && !shot) shot = payload;
+    });
+    room.onMessage("skill", (payload: any) => {
+      if (payload.id === room.sessionId) skill = payload;
+    });
+    for (const ev of ["hit", "thud", "swing", "explode", "chain", "reflect", "respawn", "roundStart", "roundEnd"]) room.onMessage(ev, () => undefined);
+
+    room.send("input", { seq: 1, mx: 0, my: 0, aim: 0, draw: true, skillSeq: 0 });
+    await waitFor(() => shot !== null, "gun shot event");
+    expect(shot.weapon).toBe(wrapWeapon("peashooter"));
+    expect(shot.kind).toBe("bullet");
+    room.send("input", { seq: 2, mx: 0, my: 0, aim: 0, draw: false, skillSeq: 0 });
+
+    // The same skill press is sent twice: it must only trigger once.
+    room.send("input", { seq: 3, mx: 0, my: 0, aim: 0, draw: false, skillSeq: 1 });
+    await waitFor(() => skill !== null, "skill event");
+    expect(skill.skill).toBe(wrapSkill("heal"));
+    await waitFor(() => ((room.state as any).players.get(room.sessionId)?.skillCooldown ?? 0) > 0, "skill cooldown in state");
+
+    await room.leave(true);
   }, 20000);
 
   it("serves the health endpoint", async () => {

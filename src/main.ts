@@ -1,4 +1,4 @@
-// Entry point: title screen, archer look picker, join flow and reconnect overlay.
+// Entry point: title screen, look + weapon + skill + perk pickers, join flow and reconnect overlay.
 import "./style.css";
 import { Sfx } from "./audio";
 import { Game } from "./game";
@@ -7,12 +7,28 @@ import type { NetStatus } from "./net";
 import { drawArcher } from "./render/character";
 import { SKINS, skinOf } from "./render/skins";
 import { drawTitleScene } from "./render/title";
+import { drawWeaponIcon } from "./render/weapons";
 import { NAME_MAX, SKIN_COUNT, clamp } from "./shared/constants";
 import { PERKS, PERK_COUNT, wrapPerk } from "./shared/perks";
+import { SKILLS, SKILL_COUNT, skillOf, wrapSkill } from "./shared/skills";
+import {
+  WEAPONS,
+  WEAPON_CLASSES,
+  WEAPON_COUNT,
+  weaponDamageLabel,
+  weaponOf,
+  weaponRangeWord,
+  weaponRateLabel,
+  weaponTags,
+  wrapWeapon,
+  type WeaponClass,
+} from "./shared/weapons";
 
 const NAME_KEY = "arrow-arena-name";
 const SKIN_KEY = "arrow-arena-skin";
 const PERK_KEY = "arrow-arena-perk";
+const WEAPON_KEY = "arrow-arena-weapon";
+const SKILL_KEY = "arrow-arena-skill";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -39,13 +55,21 @@ const connTitle = el("connTitle");
 const connSub = el("connSub");
 const rejoinBtn = el<HTMLButtonElement>("rejoinBtn");
 const perkGrid = el("perkGrid");
+const skillGrid = el("skillGrid");
+const weaponTabs = el("weaponTabs");
+const weaponGrid = el("weaponGrid");
+const weaponBlurb = el("weaponBlurb");
+const weaponCount = el("weaponCount");
 
 let game: Game | null = null;
 let joining = false;
 let selectedSkin = 0;
 let selectedPerk = 0;
+let selectedWeapon = 0;
+let selectedSkill = 0;
+let activeClass: WeaponClass = "bow";
 let preferredTouch = false;
-let lastJoin = { name: "Archer", skin: 0, perk: 0 };
+let lastJoin = { name: "Archer", skin: 0, perk: 0, weapon: 0, skill: 0 };
 
 function store(key: string, value: string): void {
   try {
@@ -92,7 +116,96 @@ function refreshLook(): void {
   drawPreview(performance.now() / 1000);
 }
 
-// One card per perk: name and one short line of what it does.
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
+}
+
+// ------------------------------------------------------------- weapon picker
+
+function buildWeaponTabs(): void {
+  weaponTabs.innerHTML = WEAPON_CLASSES.map((c) => {
+    const n = WEAPONS.filter((w) => w.cls === c.key).length;
+    return `<button type="button" class="wtab" role="tab" data-class="${c.key}" title="${escapeHtml(c.blurb)}">${escapeHtml(c.name)} <em>${n}</em></button>`;
+  }).join("");
+}
+
+function refreshWeaponTabs(): void {
+  for (const tab of Array.from(weaponTabs.querySelectorAll<HTMLButtonElement>(".wtab"))) {
+    const on = tab.dataset.class === activeClass;
+    tab.classList.toggle("sel", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+    tab.tabIndex = on ? 0 : -1;
+  }
+}
+
+function buildWeaponGrid(): void {
+  const list = WEAPONS.map((w, i) => ({ w, i })).filter(({ w }) => w.cls === activeClass);
+  weaponGrid.innerHTML = list
+    .map(({ w, i }) => {
+      const tags = weaponTags(w)
+        .slice(0, 3)
+        .map((t) => `<em>${escapeHtml(t)}</em>`)
+        .join("");
+      return `<button type="button" class="weapon-card" role="radio" aria-checked="false" data-weapon="${i}" style="--wc:${w.color}">
+        <canvas class="wc-icon" width="96" height="96" aria-hidden="true"></canvas>
+        <span class="wc-body">
+          <b>${escapeHtml(w.name)}</b>
+          <span class="wc-stats"><i>DMG ${escapeHtml(weaponDamageLabel(w))}</i><i>${escapeHtml(weaponRateLabel(w))}</i><i>${escapeHtml(weaponRangeWord(w))}</i></span>
+          <span class="wc-tags">${tags}</span>
+          <span class="wc-blurb">${escapeHtml(w.blurb)}</span>
+        </span>
+      </button>`;
+    })
+    .join("");
+  // Draw the original weapon icons in code.
+  for (const card of Array.from(weaponGrid.querySelectorAll<HTMLButtonElement>(".weapon-card"))) {
+    const cv = card.querySelector<HTMLCanvasElement>(".wc-icon");
+    const wp = WEAPONS[Number(card.dataset.weapon)];
+    if (cv && wp) {
+      const ctx = cv.getContext("2d");
+      if (ctx) drawWeaponIcon(ctx, wp, 48, 48, 80);
+    }
+  }
+  refreshWeapons();
+}
+
+function refreshWeapons(): void {
+  for (const card of Array.from(weaponGrid.querySelectorAll<HTMLButtonElement>(".weapon-card"))) {
+    const on = Number(card.dataset.weapon) === selectedWeapon;
+    card.classList.toggle("sel", on);
+    card.setAttribute("aria-checked", on ? "true" : "false");
+    card.tabIndex = on ? 0 : -1;
+  }
+  const w = weaponOf(selectedWeapon);
+  const tags = weaponTags(w)
+    .map((t) => `<em>${escapeHtml(t)}</em>`)
+    .join("");
+  weaponBlurb.innerHTML = `<b style="color:${w.color}">${escapeHtml(w.name)}</b> ${escapeHtml(w.blurb)} <span class="wb-tags">${tags}</span>`;
+  store(WEAPON_KEY, String(selectedWeapon));
+  drawPreview(performance.now() / 1000);
+}
+
+// ----------------------------------------------------------------- skill cards
+
+function buildSkillGrid(): void {
+  skillGrid.innerHTML = SKILLS.map(
+    (s, i) =>
+      `<button type="button" class="perk-card skill-card" role="radio" aria-checked="false" data-skill="${i}" style="--pk:${s.color}"><b>${escapeHtml(s.name)}</b><span>${escapeHtml(s.blurb)}</span><em>${(s.cooldownMs / 1000).toFixed(1).replace(/\.0$/, "")}s cooldown</em></button>`,
+  ).join("");
+}
+
+function refreshSkills(): void {
+  for (const card of Array.from(skillGrid.querySelectorAll<HTMLButtonElement>(".skill-card"))) {
+    const on = Number(card.dataset.skill) === selectedSkill;
+    card.classList.toggle("sel", on);
+    card.setAttribute("aria-checked", on ? "true" : "false");
+    card.tabIndex = on ? 0 : -1;
+  }
+  store(SKILL_KEY, String(selectedSkill));
+}
+
+// ---------------------------------------------------------------- perk cards
+
 function buildPerkGrid(): void {
   perkGrid.innerHTML = PERKS.map(
     (p, i) =>
@@ -108,10 +221,6 @@ function refreshPerks(): void {
     card.tabIndex = on ? 0 : -1;
   }
   store(PERK_KEY, String(selectedPerk));
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
 }
 
 // ------------------------------------------------------------- preview loop
@@ -140,6 +249,7 @@ function drawPreview(t: number): void {
     dead: 0,
     spawn: 1,
     blink: blinkWave > 0.94 ? 0.1 : 1,
+    weapon: selectedWeapon,
   });
   ctx.restore();
 }
@@ -195,11 +305,18 @@ function onStatus(status: NetStatus): void {
   }
 }
 
-async function startJoin(name: string, skin: number, perk: number, fromRejoin: boolean): Promise<void> {
+async function startJoin(
+  name: string,
+  skin: number,
+  perk: number,
+  weapon: number,
+  skill: number,
+  fromRejoin: boolean,
+): Promise<void> {
   if (joining) return;
   joining = true;
   sfx.unlock();
-  lastJoin = { name, skin, perk };
+  lastJoin = { name, skin, perk, weapon, skill };
   playBtn.disabled = true;
   playBtn.textContent = "JOINING…";
   joinError.classList.add("hidden");
@@ -211,7 +328,7 @@ async function startJoin(name: string, skin: number, perk: number, fromRejoin: b
   try {
     if (!game) game = new Game(gameCanvas, sfx, { onStatus });
     game.setTouchMode(preferredTouch);
-    await game.join(name, skin, perk);
+    await game.join(name, skin, perk, weapon, skill);
     titleEl.classList.add("hidden");
     hideConn();
   } catch (err) {
@@ -238,8 +355,8 @@ function play(): void {
   const name = sanitizeName(nameInput.value) || "Archer";
   nameInput.value = name;
   store(NAME_KEY, name);
-  lastJoin = { name, skin: selectedSkin, perk: selectedPerk };
-  void startJoin(name, selectedSkin, selectedPerk, false);
+  lastJoin = { name, skin: selectedSkin, perk: selectedPerk, weapon: selectedWeapon, skill: selectedSkill };
+  void startJoin(name, selectedSkin, selectedPerk, selectedWeapon, selectedSkill, false);
 }
 
 // -------------------------------------------------------------------- wiring
@@ -249,13 +366,69 @@ const savedSkin = Number(load(SKIN_KEY));
 selectedSkin = Number.isFinite(savedSkin) ? clamp(Math.round(savedSkin), 0, SKIN_COUNT - 1) : Math.floor(Math.random() * SKIN_COUNT);
 const savedPerk = load(PERK_KEY);
 selectedPerk = savedPerk !== null && Number.isFinite(Number(savedPerk)) ? wrapPerk(Number(savedPerk)) : Math.floor(Math.random() * PERK_COUNT);
+const savedWeapon = load(WEAPON_KEY);
+selectedWeapon =
+  savedWeapon !== null && savedWeapon !== "" && Number.isFinite(Number(savedWeapon))
+    ? wrapWeapon(Number(savedWeapon))
+    : Math.floor(Math.random() * WEAPON_COUNT);
+const savedSkill = load(SKILL_KEY);
+selectedSkill =
+  savedSkill !== null && savedSkill !== "" && Number.isFinite(Number(savedSkill))
+    ? wrapSkill(Number(savedSkill))
+    : Math.floor(Math.random() * SKILL_COUNT);
+activeClass = weaponOf(selectedWeapon).cls;
 preferredTouch = defaultTouch();
 
 lookName.textContent = skinOf(selectedSkin).name;
+weaponCount.textContent = `Pick one of ${WEAPON_COUNT} weapons for this round`;
+buildWeaponTabs();
+refreshWeaponTabs();
+buildWeaponGrid();
+buildSkillGrid();
+refreshSkills();
 buildPerkGrid();
 refreshPerks();
 refreshSoundButtons();
 refreshTouchButtons();
+
+weaponTabs.addEventListener("click", (e) => {
+  const tab = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".wtab");
+  if (!tab) return;
+  const cls = tab.dataset.class as WeaponClass | undefined;
+  if (!cls || cls === activeClass) return;
+  sfx.unlock();
+  sfx.click();
+  activeClass = cls;
+  // Keep the current pick if it belongs to the new class; otherwise take the first weapon in it.
+  if (weaponOf(selectedWeapon).cls !== activeClass) {
+    const first = WEAPONS.findIndex((w) => w.cls === activeClass);
+    if (first >= 0) selectedWeapon = first;
+  }
+  refreshWeaponTabs();
+  buildWeaponGrid();
+});
+
+weaponGrid.addEventListener("click", (e) => {
+  const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".weapon-card");
+  if (!card) return;
+  const next = wrapWeapon(card.dataset.weapon);
+  if (next === selectedWeapon) return;
+  sfx.unlock();
+  sfx.click();
+  selectedWeapon = next;
+  refreshWeapons();
+});
+
+skillGrid.addEventListener("click", (e) => {
+  const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".skill-card");
+  if (!card) return;
+  const next = wrapSkill(card.dataset.skill);
+  if (next === selectedSkill) return;
+  sfx.unlock();
+  sfx.click();
+  selectedSkill = next;
+  refreshSkills();
+});
 
 perkGrid.addEventListener("click", (e) => {
   const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".perk-card");
@@ -306,7 +479,7 @@ touchToggle.addEventListener("click", () => {
 rejoinBtn.addEventListener("click", () => {
   sfx.unlock();
   sfx.click();
-  void startJoin(lastJoin.name, lastJoin.skin, lastJoin.perk, true);
+  void startJoin(lastJoin.name, lastJoin.skin, lastJoin.perk, lastJoin.weapon, lastJoin.skill, true);
 });
 
 // Debug handle for tests and screenshots (read-only helpers).
@@ -325,6 +498,21 @@ rejoinBtn.addEventListener("click", () => {
   },
   get perks() {
     return PERKS;
+  },
+  get weapon() {
+    return selectedWeapon;
+  },
+  get weapons() {
+    return WEAPONS;
+  },
+  get skill() {
+    return selectedSkill;
+  },
+  get skills() {
+    return SKILLS;
+  },
+  get selectedSkill() {
+    return skillOf(selectedSkill);
   },
 };
 

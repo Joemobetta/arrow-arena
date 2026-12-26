@@ -12,6 +12,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "test": "vitest run",
+    "balance": "tsx scripts/balance.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

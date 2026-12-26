@@ -13,14 +13,16 @@ export const MAX_HP = 100;
 // Bow
 export const FULL_DRAW_MS = 850; // hold this long for a full draw
 export const MIN_DRAW_CHARGE = 0.1; // smaller taps do not fire
-export const MIN_DAMAGE = 12;
-export const MAX_DAMAGE = 34; // 3 full-draw hits = 102 damage = knockout
-export const MIN_ARROW_SPEED = 520; // world units per second
-export const MAX_ARROW_SPEED = 1000;
-export const MIN_ARROW_RANGE = 620;
-export const MAX_ARROW_RANGE = 1320;
+export const MIN_DAMAGE = 14;
+export const MAX_DAMAGE = 38; // 3 full-draw hits = 114 damage = knockout (Sturdy takes 4)
+export const MIN_ARROW_SPEED = 1100; // world units per second
+export const MAX_ARROW_SPEED = 2200; // base bow speed (about 2x the old arrow)
+export const MIN_ARROW_RANGE = 800;
+export const MAX_ARROW_RANGE = 1500;
 export const ARROW_RADIUS = 6;
-export const ARROW_COOLDOWN_MS = 500;
+export const ARROW_COOLDOWN_MS = 460;
+/** Extra hit radius on top of player + arrow size, so shots land when they look like they should. */
+export const HIT_RADIUS_BONUS = 12;
 
 // Player life cycle
 export const HIT_FLASH_MS = 220;

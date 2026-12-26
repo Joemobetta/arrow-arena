@@ -2,11 +2,11 @@
 
 A bright, cheerful multiplayer bow-and-arrow arena game for the browser. Draw the bow. Aim true. Let it fly!
 
-Open the page, type a name, pick an archer and a perk, and play. Bots fill the arena, so you always have someone to fight. Real players join the same room as they arrive. No login, no install.
+Open the page, type a name, pick an archer, a weapon, a skill and a perk, and play. There are **44 weapons in 10 classes**, **5 active skills** and **6 perks**. Bots fill the arena, and they carry their own weapons, skills and perks too. Real players join the same room as they arrive. No login, no install.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena)
 
-![Arrow Arena title screen with the perk picker](docs/screenshots/title.webp)
+![Arrow Arena title screen with the weapon picker](docs/screenshots/p1-title.webp)
 
 ## Play now
 
@@ -35,35 +35,94 @@ The game needs a Node server (for the room server and state sync), so a plain st
 
 All screenshots come from the running game in a browser.
 
-## Perks
+### Weapons and skills (piece 1)
 
-Before you press PLAY, pick one perk. Every archer in the room has one: you, other humans, and the bots. Each perk changes one thing by a modest amount and leaves everything else alone.
+| Desktop title screen (Launch game, Thrown tab) | Launchers picked on the title screen |
+| --- | --- |
+| ![Title screen with the weapon picker](docs/screenshots/p1-title.webp) | ![Bazooka and Bubble Shield picked](docs/screenshots/p1-title-weapons.webp) |
+
+| Assault Rifle + Sentry in a round | Katana melee in a round | Phone (portrait) play with touch controls |
+| --- | --- | --- |
+| ![Assault Rifle and sentry turret](docs/screenshots/p1-play-gun.webp) | ![Katana melee swap](docs/screenshots/p1-play-melee.webp) | ![Phone gameplay with joystick, aim pad and SKILL button](docs/screenshots/p1-play-phone.webp) |
+
+| Phone title screen | Phone weapon picker | Phone in-game HUD with the touch hint |
+| --- | --- | --- |
+| ![Phone title screen](docs/screenshots/p1-picker-phone-top.webp) | ![Phone weapon picker in portrait](docs/screenshots/p1-picker-phone.webp) | ![Phone HUD with skill button and touch hint](docs/screenshots/p1-play-phone-hint.webp) |
+
+## Loadout: weapon, skill and perk
+
+Before you press PLAY, pick a **weapon**, a **skill** and a **perk**. The title screen has three pickers with cards that show real stats and plain words:
+
+- **Weapon:** ten class tabs (Bows 5, Melee 8, Pistols 3, Rifles 3, SMGs 2, Shotguns 3, Snipers 3, Launchers 5, Elemental 5, Thrown 7). Each card shows the name, damage, attack rate, range word, tags for its mechanics, a short blurb and a small drawn icon.
+- **Skill:** five cards, each with what it does and its cooldown.
+- **Perk:** six cards, each with one small edge for the round.
+
+Your picks are saved in the browser (`localStorage`) and sent with the join request. The server cleans bad values (by key or index) and falls back to the Recruit Bow, Dash and Swift.
+
+### The 44 weapons
+
+Every weapon is a data row in `src/shared/weapons.ts`. Each class plays in its own way, and no two weapons share the same set of mechanics.
+
+| Class | Weapons | Real mechanics that set them apart |
+| --- | --- | --- |
+| **Bows** (5) | Recruit Bow, Longbow, Twin Bow, Crossbow, Repeating Crossbow | Hold to draw and release (Recruit, Longbow, Twin), or instant bolts (Crossbow, Repeater). Pierce 1, two-arrow fan, rapid small bolts, long range. |
+| **Melee** (8) | Wooden Sword, Broadsword, Twin Daggers, Spear, Battle Axe, War Hammer, Katana, Scythe | Swing arcs with reach and no projectile. Wide arc that knocks back, very fast stabs with lifesteal, narrow thrust that hits every foe in line, heavy slam that stuns and throws, huge scythe sweep that drains life from all it hits. |
+| **Pistols** (3) | Pea Pistol, Twin Pistols, Hand Cannon | Quick single shots with light spread, two bullets in a fan per shot, slow heavy shot with knockback. |
+| **Rifles** (3) | Assault Rifle, Burst Carbine, Battle Rifle | Steady stream of bullets, a tight 3-bullet burst, slower strong shots that pierce one foe. |
+| **SMGs** (2) | Bee SMG, Pop SMG | Very fast tiny bullets at close range. One has loose spread; the other heals a sliver on hit. |
+| **Shotguns** (3) | Scatter Shotgun, Double Barrel, Dragon Breath | 6 or 9 pellets in a wide cone with knockback, or a short burning cone that sets foes on fire. |
+| **Snipers** (3) | Hunting Rifle, Railgun, Bubble Sniper | Very fast long shots. One pierces 1, one pierces every foe in line, one freezes and slows the foe. |
+| **Launchers** (5) | Bazooka, Grenade Launcher, Cluster Launcher, Sticky Bomber, Mortar | Rockets that burst on impact, lobbed grenades that bounce then burst, a shell that splits into 4 bomblets, a sticky bomb on a fuse, a high mortar lob with a big blast. All have splash radius and a capped self-damage share. |
+| **Elemental** (5) | Flamethrower, Frost Wand, Frost Orb, Lightning Rod, Storm Staff | Flame stream that burns over time, frost shots that slow, a slow orb that bursts and freezes all it splashes, lightning that jumps to 2 more foes, a storm orb that chains to 3 and stuns. |
+| **Thrown** (7) | Throwing Knives, Boomerang, Chakram, Bouncy Ball, Throwing Axe, Spike Bomb, Storm Shuriken | Fast piercing knives, a boomerang that hits on the way out and back, a chakram that pierces and bounces, a ball that bounces off walls 4 times, a heavy axe with knockback, a lobbed bomb on a fuse, a 3-blade fan. |
+
+Mechanics used across the table (all in `WeaponDef`): flight speed, attack rate, cooldown, range, charge time, melee arc and reach, pellets and spread, pierce, wall bounce, explosion radius, splash damage, capped self-damage, lob gravity, fuse time, sticky, cluster children, chain count and jump range, burn damage over time, freeze (slow), stun, knockback, lifesteal and return to owner. Charge bows hold to draw and release to shoot; guns, melee, launchers, thrown weapons and the flame stream fire or swing while the button is held, as soon as the cooldown is ready.
+
+### Skills
+
+One active skill per player, on its own button with a cooldown. Dash, Bubble Shield and Reflect are the defensive picks (dodge with a moment of protection, soak damage, or send shots back).
+
+| Skill | Cooldown | What it does |
+| --- | --- | --- |
+| **Dash** | 4.5 s | Dart forward at 950 units/s. You cannot be hurt for 0.28 s. |
+| **Bubble Shield** | 12 s | A bubble soaks 60 damage for 4 s. |
+| **Reflect** | 14 s | For 1.5 s, shots that hit you fly back at the shooter at 1.25x damage. |
+| **Mend** | 15 s | Heal 45 HP right away. |
+| **Sentry** | 16 s | Drop a small sentry turret for 6 s (9 damage per shot, 460 ms between shots, 540 range). |
+
+The skill button sits at the bottom centre on desktop (key `Q`, `E`, `Space` or right click also work) and above the aim pad on touch screens (tap `SKILL`). It shows the cooldown count while it recharges. The server triggers the skill when the input counter changes, so a client cannot spam it.
+
+### Perks
+
+Every archer in the room has one perk: you, other humans, and the bots. Each perk changes one thing by a modest amount and leaves everything else alone.
 
 | Perk | What it does | How it changes the round |
 | --- | --- | --- |
 | **Swift** | Move 15% faster. | You reach cover first and dodge arrows more easily. |
 | **Quick Draw** | Draw the bow 20% faster. | A full draw takes 0.68 s instead of 0.85 s. You get your strong shot out sooner. |
-| **Long Shot** | Arrows fly 25% farther. | A full-draw arrow reaches 1650 units instead of 1320. Longer lanes open up. |
-| **Sturdy** | Start with 20 extra HP. | 120 HP. Three full-draw hits (102 damage) no longer knock you out; you need four. |
+| **Long Shot** | Shots fly 25% farther. | A full-draw arrow reaches 1875 units instead of 1500. Longer lanes open up. |
+| **Sturdy** | Start with 20 extra HP. | 120 HP. Three full-draw hits (114 damage) knock out a base archer, but not you; you need four. |
 | **Second Wind** | Respawn 40% faster. | You are back in the fight after 2.1 s instead of 3.5 s. |
-| **Wide Tip** | Arrows are easier to hit with. | Your arrows hit an archer 34 units from the arrow's line instead of 26. Near misses become hits. |
+| **Wide Tip** | Shots are easier to hit with. | Your shots hit an archer 46 units from the shot's line instead of 38. Near misses become hits. |
 
 Where you see the perk:
 
-- **Title screen:** six cards next to the archer picker, each with the perk name and one short line. Your pick is saved in the browser.
-- **HUD:** your perk name and its short line sit in the top-left corner (under the minimap on touch screens).
-- **Leaderboard:** every row shows the player's perk in colour, so you can see what each archer picked.
-- **Round scoreboard:** every row shows the player's perk.
-- **Kill feed:** knockouts show the shooter's perk, for example "Milo (Swift) knocked out Buffy".
+- **Title screen:** six cards below the weapon and skill pickers, each with the perk name and one short line. Your pick is saved in the browser.
+- **HUD:** your perk and your weapon sit in chips in the top-left corner (under the minimap on touch screens).
+- **Leaderboard:** every row shows the player's weapon in colour, so you can see what each archer carries.
+- **Round scoreboard:** every row shows the player's weapon and perk.
+- **Kill feed:** knockouts show the weapon used, for example "Milo knocked out Buffy".
 
-Bots pick perks too. Each bot takes the next perk in a rotating list starting from a random point, so a room with 4 to 6 bots always has a mix of perks and never a room of all Swift.
+Bots pick too. Each bot takes the next weapon, skill and perk in rotating lists starting from a random point, so a room always has a mix. Bots use every mechanic: melee bots brawl, gunners keep their distance, lobbers arc their shots, and bots trigger skills (heal when low, shield, reflect, dash, sentry).
 
 ### Balance
 
-No perk is clearly the best. Each one is a small edge in a different area, and none changes arrow damage.
+No weapon clearly dominates. Each one is tuned to land near the damage of its class.
 
-- `npm test` runs 30 seeded 2 minute rounds with one bot per perk in the same room. It checks that every perk's average score is close to the room average (within 0.55x to 1.6x), that every perk wins at least 2 rounds, and that most rounds end within one knockout of the top score.
-- The numbers are tuned from real simulations: over 30 mixed rounds every perk lands between 0.68x and 1.38x of the room average score.
+- `npm run balance` runs bot rounds across all 44 weapons: mirror rounds (every bot has the same weapon, different perks and skills) give damage, knockouts, shots and hits; class race rounds (bots carry different weapons of the same class in one round) give a real first-place share. It prints a table per class with each weapon's damage as a percent of its class mean and flags anything outside 68% to 140%. `npm run balance -- 4` runs more rounds for a tighter read; `--strict` exits non-zero when a weapon is off target.
+- `npm test` includes a balance guard: 2 rounds per weapon must do more than 80 damage and at least 0.2 knockouts per bot-round, and stay within 0.6x to 1.45x of their class mean.
+- Last 4-round report: overall mean 606.3 damage per bot-round. Class means: Bows 520.2, Melee 750.4, Pistols 607.6, Rifles 703.8, SMGs 629.8, Shotguns 575.0, Snipers 836.9, Launchers 390.1, Elemental 558.5, Thrown 557.2. Every weapon landed in the 68% to 140% band (lowest: Spike Bomb 70%, Flamethrower 79%; highest: Crossbow 131%, Storm Shuriken 125%).
+- Perk balance is checked separately: 30 seeded rounds with one bot per perk in one room. Every perk lands between 0.68x and 1.38x of the room average score.
 
 ## Controls
 
@@ -73,25 +132,30 @@ No perk is clearly the best. Each one is a small edge in a different area, and n
 | --- | --- |
 | Move | `W` `A` `S` `D` or the arrow keys |
 | Aim | Move the mouse |
-| Draw the bow | Hold the left mouse button. A ring fills up while you hold. |
-| Shoot | Release the left mouse button. A fuller ring means a faster, stronger arrow. |
+| Attack | Hold the left mouse button. Charge bows hold to draw (a ring fills) and fire on release; guns, melee, launchers and thrown weapons fire or swing while held. |
+| Use skill | `Q`, `E`, `Space`, right click, or the round SKILL button |
 | Mute / unmute | Speaker button at the top of the screen |
 
 ### Phone and tablet
 
 - **Move:** left thumb on the left side of the screen (the joystick appears where you touch).
-- **Aim and shoot:** put your right thumb on the right side of the screen and drag. The bow follows your thumb. Let go to shoot.
-- **Perk:** tap a perk card on the title screen before you press PLAY.
+- **Aim and attack:** put your right thumb on the right side of the screen and drag. For charge bows, let go to shoot; for everything else, keep holding to keep firing or swinging.
+- **Skill:** tap the round `SKILL` button just above the aim pad. It shows the cooldown count.
+- **Weapon, skill, perk:** tap the class tabs and cards on the title screen before you press PLAY. The tabs scroll sideways; the cards stack in one column in portrait.
 - The game switches to touch controls by itself on a touch screen. There is also a "Touch controls" button on the title screen.
-- Turn the phone sideways for the best view. The title screen, perk cards and PLAY fit on one screen in landscape.
+- Portrait and landscape both work. In portrait the title screen scrolls; PLAY sits at the top.
 
 ## Rules
 
-- Every archer has **100 HP** (120 with Sturdy). A full-draw arrow does **34** damage, so three full-draw hits knock out a base archer.
+- Every archer has **100 HP** (120 with Sturdy).
+- **Base bow (Recruit Bow):** a full-draw arrow does **38** damage, so three full-draw hits knock out a base archer. Shots fly at **2200 units/s** at full draw (1100 at the smallest draw), about twice the old speed, and reach 1500 units. Spread is tight (0.012 rad).
+- **Generous hit detection:** a shot hits an archer 38 units from the shot's line (20 player radius + 6 shot radius + 12 bonus), 46 with Wide Tip. Shots are simulated on the server, so a hit that lands on your screen lands on the server too.
 - A round lasts **2 minutes**. Most knockouts wins the round. After 8 seconds of scoreboard, a new round starts on its own.
 - **Knockout:** you go down, you respawn after 3.5 seconds (2.1 with Second Wind) with 1.6 seconds of protection.
-- **No shooting while knocked out.** The bow needs 0.5 seconds to get ready again after each shot. Drawing the bow slows you down.
-- Walls and rocks stop arrows. Arrows that hit a wall stick in it for a moment. Bushes are soft cover and just for show.
+- **No attacking while knocked out.** Each weapon has its own cooldown; drawing a charge bow slows you down.
+- Walls and rocks stop shots (some bounce off walls). Bushes are soft cover and just for show.
+- Explosions hurt the shooter too, up to a capped share of the splash damage.
+- Burn damage over time is credited to the player who set it. Freeze slows the target; stun stops movement and attacks.
 - Cover is stone blocks, rocks and bushes on one island arena.
 - Bots fill the room: with one human there are 5 bots, with two humans there are 4 bots. Up to 8 humans can share a room.
 
@@ -127,7 +191,8 @@ PORT=8080 npm start  # or pick another port
 | `npm run dev` | Game server + Vite dev server with hot reload |
 | `npm run build` | Builds the browser client into `dist/` |
 | `npm start` | Runs the production server (needs `npm run build` first) |
-| `npm test` | Runs the Vitest suite (simulation and room tests) |
+| `npm test` | Runs the Vitest suite (simulation, weapons, skills, room and balance tests) |
+| `npm run balance` | Runs the bot balance report across all 44 weapons (`-- 4` for more rounds, `--strict` to fail when off target) |
 | `npm run typecheck` | TypeScript check, no emit |
 
 ## Deploy on Render (permanent public URL)
@@ -152,7 +217,7 @@ A service made from a public repository URL does not auto-deploy from Git pushes
 2. Sign in to Render. Signing in with GitHub is easiest. If Render asks for access to the `Joemobetta/arrow-arena` repository, allow it.
 3. Check the blueprint Render shows you: service `arrow-arena`, branch `main`, plan Free, build command `npm install --include=dev && npm run build`, start command `npm start`, health check `/health`.
 4. Click **Apply**. Render clones the repo, builds the client, starts the server (about 1 to 2 minutes).
-5. Your URL appears at the top of the service page, like `https://arrow-arena.onrender.com`. Open it, type a name, pick an archer and a perk, press PLAY. Open the same URL on a phone to play with touch controls in the same room.
+5. Your URL appears at the top of the service page, like `https://arrow-arena.onrender.com`. Open it, type a name, pick an archer, a weapon, a skill and a perk, press PLAY. Open the same URL on a phone to play with touch controls in the same room.
 
 ### Manual setup (same result, by hand)
 
@@ -217,36 +282,42 @@ On any Node host, use the same three things as on Render: build `npm install --i
 ```
 src/shared/      game rules shared by client and server (no Colyseus, no DOM)
   constants.ts   tuning numbers (speeds, damage, timers, sizes)
+  weapons.ts     the 44 weapons in 10 classes: stats, mechanics, tags and card labels
+  skills.ts      the 5 active skills: blurbs, cooldowns and the numbers they use
   perks.ts       the 6 perks: names, blurbs, colours and the small stat changes they make
   map.ts         arena layout: stone blocks, rocks, bushes, spawn points
   physics.ts     circle vs. walls, raycast, line of sight
-  sim.ts         ArenaSim: the authoritative game simulation (humans, bots, arrows, rounds, scores)
+  sim.ts         ArenaSim: the authoritative game simulation (humans, bots, shots, melee, explosions, skills, statuses, turrets, rounds, scores)
 server/
   index.ts       starts the server on PORT (default 2567)
   app.ts         Express app: Colyseus matchmaking + WebSocket + static dist/ + SPA fallback + /health
   rooms/ArenaRoom.ts   Colyseus room: join, leave, reconnect, 60 Hz tick, 20 Hz state sync, events
-  rooms/ArenaState.ts  synced schema: ArenaState, PlayerState (with perk), ArrowState
+  rooms/ArenaState.ts  synced schema: ArenaState, PlayerState (weapon, skill, shield, statuses), ProjectileState, TurretState
 src/             browser client (TypeScript + HTML canvas)
-  main.ts        title screen, name / archer / perk pickers, join flow, rejoin screen
-  game.ts        game loop, input to server, own-player prediction, smoothing, HUD, effects
+  main.ts        title screen, name / archer / weapon / skill / perk pickers, join flow, rejoin screen
+  game.ts        game loop, input to server, own-player prediction, smoothing, HUD, skill button, effects
   net.ts         thin Colyseus SDK wrapper (join, reconnection, events)
-  input.ts       keyboard, mouse and touch controls
+  input.ts       keyboard, mouse and touch controls (move, attack, skill)
   audio.ts       small WebAudio sound effects made with oscillators (no audio files)
-  render/        original canvas art: characters, arena, skins, title scene, particles, minimap
-  style.css      title, perk cards, HUD and overlay styles (desktop and phone)
-tests/           Vitest tests for the simulation and the room server
+  render/        original canvas art: characters, weapons, projectiles, arena, skins, title scene, particles, minimap
+    weapons.ts   drawn weapon shapes, icons, projectiles, swing arcs, explosions, turrets
+  style.css      title, weapon/skill/perk cards, HUD, skill button and overlay styles (desktop and phone)
+scripts/
+  balance.ts     balance runner: bot mirror rounds and class race rounds across all 44 weapons
+src/shared/ is imported by both sides; tests/ holds Vitest tests for the simulation, weapons, room server and balance
 docs/            research notes and screenshots
 ```
 
 ### How it fits together
 
-- **Server is the boss.** The server room runs `ArenaSim` at 60 ticks per second. Clients send only what they intend to do (move direction, aim angle, charging, releasing). The server decides where players are, whether an arrow hits, damage, knockouts, scores and round changes. A client cannot fake a hit or a score.
-- **Perks are server-side rules.** The client sends the perk index with the join request. The server cleans the value (bad input falls back or wraps to a valid perk), stores it on the player, and applies the perk inside the shared simulation: move speed, draw time, max HP, range, respawn time and hit radius. The client's own-player prediction uses the same shared speed helper, so movement still feels instant.
-- **State sync.** Every 50 ms the room copies the sim state into a Colyseus schema (`ArenaState`), including each player's perk. The client reads `room.state` each frame: players, arrows, health, charge, round timer, leaderboard.
-- **Events.** Short-lived things (a hit, a knockout, round end, round start) are sent as Colyseus messages, not state.
+- **Server is the boss.** The server room runs `ArenaSim` at 60 ticks per second. Clients send only what they intend to do (move direction, aim angle, holding attack, and a skill counter). The server decides where players are, whether a shot, swing or explosion hits, damage, statuses, knockouts, scores and round changes. All projectiles are simulated on the server. A client cannot fake a hit or a score.
+- **Weapons, skills and perks are server-side rules.** The client sends the weapon, skill and perk (index or key) with the join request. The server cleans the values, stores them on the player, and applies them inside the shared simulation: weapon stats and mechanics, skill cooldown and effect, perk bonuses. The client's own-player prediction uses the same shared speed helper, so movement still feels instant.
+- **Skill input.** The client counts skill presses (`skillSeq`). The server triggers the skill only when that counter changes, and only when the cooldown is ready.
+- **State sync.** Every 50 ms the room copies the sim state into a Colyseus schema (`ArenaState`): players (with weapon, skill, shield and status fields), projectiles, turrets, health, charge, round timer, leaderboard. The client reads `room.state` each frame.
+- **Events.** Short-lived things (shot, hit, swing, explosion, chain, reflect, skill, knockout, round end, round start) are sent as Colyseus messages, not state.
 - **Own-player prediction.** Your own archer moves at once on your screen using the same shared physics and perk speed, then snaps to the server position when it arrives. Other players and arrows are smoothed with short interpolation.
 - **No login.** A name (up to 14 characters), an archer look and a perk are all you send. The server makes a guest player.
-- **Dropped tab or lost Wi-Fi.** If the connection drops, a "Reconnecting..." overlay shows and the client tries to come back. The server holds your archer (and its perk) for 12 seconds. If you are gone longer, your archer leaves and the bots are rebalanced.
+- **Dropped tab or lost Wi-Fi.** If the connection drops, a "Reconnecting..." overlay shows and the client tries to come back. The server holds your archer (with its weapon, skill and perk) for 12 seconds. If you are gone longer, your archer leaves and the bots are rebalanced.
 - **Shared rules.** Client and server import the same constants, perks, map and physics, so prediction matches the server.
 
 ### Two-player check
@@ -260,40 +331,45 @@ npm test
 npm run typecheck
 ```
 
-- `tests/sim.test.ts` (22 tests): arrow hit and knockouts, full draw vs. weak draw, cover blocking arrows, arrows sticking in walls, cooldown, respawn and spawn protection, round timer and round end, ranking, bot fill counts, reconnect grace, bots shooting and moving. Perk tests: perk table sanity, Swift speed, Quick Draw draw speed and full-power shot, Sturdy HP and extra hit, Long Shot range, Second Wind respawn time, Wide Tip hit radius, bots picking a mix of perks, and the 30 round mixed-perk balance test.
-- `tests/room.test.ts` (6 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires an arrow and the hit/score flow works, a client that leaves is replaced by a bot, and the room keeps the perk a player picked, cleans bad perk values (wrap or key), and gives bots a mix of perks.
+- `tests/sim.test.ts` (22 tests): shot hits and knockouts, full draw vs. weak draw, cover blocking shots, cooldown, respawn and spawn protection, round timer and round end, ranking, bot fill counts, reconnect grace, bots shooting and moving. Perk tests: perk table sanity, Swift speed, Quick Draw draw speed and full-power shot, Sturdy HP and extra hit, Long Shot range, Second Wind respawn time, Wide Tip hit radius, bots picking a mix of perks, and the 30 round mixed-perk balance test.
+- `tests/weapons.test.ts` (19 tests): weapon table rules (44 weapons, 10 classes, unique keys, valid damage and cooldown), every weapon deals damage in a bot round, and one test for each mechanic: pierce, twin fan, wall bounce, lobbed fuse, sticky, cluster children, splash with capped self-damage, chain lightning, burn damage over time, freeze slow, stun, knockback, lifesteal, boomerang return, melee swing arc and reach. Skill tests: dash (speed, i-frames, cooldown), shield soak, reflect sends a shot back, mend heal, sentry turret shoots, cooldown blocks reuse. Bot loadout test: bots get a rotating mix of weapons, skills and perks and trigger skills.
+- `tests/room.test.ts` (7 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires a shot and the hit/score flow works, a client that leaves is replaced by a bot, the room keeps the weapon, skill and perk a player picked, cleans bad values, and gives bots a mix. New: a client with a gun fires while holding attack, and a skill press triggers on the server and starts the cooldown.
+- `tests/balance.test.ts` (1 test): 2 rounds per weapon across all 44 weapons; every weapon does more than 80 damage and at least 0.2 knockouts per bot-round, and lands within 0.6x to 1.45x of its class damage mean.
 
-Last run on the build machine: 2 test files, 28 tests passed, and `npm run typecheck` passed.
+Last run on the build machine: 4 test files, 50 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band.
 
 ### What was checked in a real browser
 
-- Title screen loads with the original island scene, name field, archer picker, six perk cards (each with name and short line) and PLAY.
-- Picking a perk works: the card highlights, the pick is saved in the browser, and the server gets the selected perk (for example with Sturdy the archer started at 120 HP, and the HUD showed 89 after a 31-damage hit).
-- In the round, the HUD shows the perk name and its line ("Sturdy - Start with 20 extra HP."), the leaderboard shows each player's perk in colour, and the bots in the room had five different perks.
-- Perk effects show in the round: with Sturdy the archer starts at 120 HP; with Quick Draw the bow reached full charge in about 721 ms in the browser, against 856 ms for a non-draw perk; with Swift the archer moved faster than a base archer.
-- Phone-sized layouts: the title screen with the perk picker fits on one screen at 844 x 390 (landscape) and 390 x 844 (portrait), and the HUD perk chip does not overlap the minimap, leaderboard or health bar in either view.
-- Earlier checks still pass: PLAY joins 1 human + 5 bots, keyboard movement, mouse aim, hold-to-draw and release, bots damaging the player, and two browser tabs in the same room (`humans: 2`, 4 bots + 2 humans).
+- **Title screen (desktop, 1280 x 900):** loads with the archer picker, ten weapon class tabs (Bows 5, Melee 8, Pistols 3, Rifles 3, SMGs 2, Shotguns 3, Snipers 3, Launchers 5, Elemental 5, Thrown 7), weapon cards with icon, damage, rate, range word, tags and blurb, five skill cards and six perk cards.
+- **Pickers:** clicking the Launchers tab showed 5 cards (Bazooka, Grenade Launcher, Cluster Launcher, Sticky Bomber, Mortar). Picking Bazooka and Bubble Shield highlighted both and sent them to the server (round HUD showed "Bazooka - Hold to fire - splash" and the skill button said Shield).
+- **Round with several weapons:** joined 1 human + 5 bots. Bots carried Repeating Crossbow, Wooden Sword, Spear, Broadsword and Twin Daggers in the same round. As Bazooka, a held touch drag fired rockets with explosion and hit events. In a desktop round as Assault Rifle, holding the mouse fired 20 bullets in about a second and `Q` dropped a Sentry turret (visible in the screenshot). In a desktop round as Katana, holding the mouse swung 4 times in 1.4 s with the swing arc drawn. No console errors.
+- **Phone size (390 x 844 portrait, touch mode on):** no sideways page scroll on the title screen or in a round; weapon cards stack in one column, class tabs scroll sideways, PLAY sits at the top; in a round the minimap, leaderboard, weapon and perk chips, health, joystick, aim pad and SKILL button all sit inside the screen. The touch hint wraps and stays clear of the HUD.
+- **Touch input:** a synthetic touch drag on the right side set the aim angle and fired the weapon while held; tapping the SKILL button popped a 60 HP Bubble Shield and started the 12 s cooldown.
+- Earlier checks still pass: PLAY joins 1 human + 5 bots, keyboard movement, mouse aim, bots damaging the player, and two browser tabs in the same room.
 
 ### What was not checked in a real browser
 
-- A clean knockout of another player by the scripted browser test. Arrow hits, damage, knockouts and score events are covered by the automated tests. A quick hand check in a live game is the best way to see the hit marker, hit sound and knockout toast (now with the shooter's perk).
-- A physical phone. The phone layouts were checked with phone-sized viewports and the touch-controls switch in a desktop browser, not on real hardware. Touch input itself (thumb joystick and drag-to-aim) is the same code as v1.
-- Real Wi-Fi drops and the reconnect overlay.
+- A physical phone and real finger touches. The phone layouts and touch input were checked with a 390 x 844 viewport and synthetic touch (pointer) events in a desktop browser, not on real hardware.
+- Every one of the 44 weapons by hand in the browser. Four weapons were played in the browser (Bazooka, Assault Rifle, Katana and bots with bows/melee); the rest are covered by the automated weapons and balance tests, which run every weapon with bots.
+- A clean knockout of another human by the scripted browser test, and real Wi-Fi drops / the reconnect overlay.
 
 ## Tuning (in `src/shared/constants.ts` and `src/shared/perks.ts`)
 
 | Setting | Value |
 | --- | --- |
 | Arena | 1600 x 1200 world units, one island with blocks, rocks and bushes |
-| Move speed | 235 units/s (62% while drawing the bow) |
+| Move speed | 235 units/s (62% while drawing a charge bow) |
 | Health | 100 HP (120 with Sturdy) |
-| Arrow damage | 12 at the smallest draw, up to 34 at full draw |
+| Weapons | 44 weapons in 10 classes (stats and mechanics in `src/shared/weapons.ts`) |
+| Skills | 5 active skills (in `src/shared/skills.ts`) |
+| Base bow damage | 14 at the smallest draw, up to 38 at full draw |
 | Full draw time | 0.85 s (0.68 s with Quick Draw) |
-| Arrow speed | 520 to 1000 units/s |
-| Arrow range | 620 to 1320 units (x1.25 with Long Shot) |
-| Hit radius | 26 units from the arrow's line (34 with Wide Tip) |
-| Bow cooldown | 0.5 s |
-| Arrow stick time in a wall | 3.2 s |
+| Base bow speed | 1100 to 2200 units/s (other weapons: 760 to 4400 units/s) |
+| Base bow range | 800 to 1500 units (x1.25 with Long Shot) |
+| Hit radius | 38 units from the shot's line (46 with Wide Tip) |
+| Base bow cooldown | 0.46 s |
+| Shot stick time in a wall | 3.2 s |
+| Splash self-damage | Up to 15% to 40% of the splash damage, depending on the weapon |
 | Respawn | 3.5 s (2.1 s with Second Wind), plus 1.6 s protection |
 | Round | 2 minutes, then 8 s scoreboard |
 | Room size | Up to 8 humans; bots fill to 6 total (at least 4, at most 6 bots) |
@@ -301,7 +377,7 @@ Last run on the build machine: 2 test files, 28 tests passed, and `npm run typec
 
 ## Art and audio
 
-- Every character, arrow, tree, block, rock, island, logo, perk card and sound is original work made for this project. Character poses and the arena are drawn with canvas shapes at runtime; there are no sprite files and no audio files.
+- Every character, weapon, projectile, explosion, turret, tree, block, rock, island, logo, card and sound is original work made for this project. Character poses, held weapons, weapon cards, projectiles, swing arcs, explosions, turrets and the arena are drawn with canvas shapes at runtime; there are no sprite files and no audio files.
 - The look is bright and cartoony, with sea blues, grassy greens and sunny yellows, big heads and small bodies: a cheerful Saturday-morning-cartoon island mood.
 - It is not based on, or taken from, any Nintendo or Wind Waker asset. No third-party art, fonts, sounds or code are bundled.
 - Eight original archer looks: Sunny Scout, Leaf Runner, Coral Dodger, Harbor Hood, Straw Hat Skipper, Plum Pirate, Mint Ranger, Sky Captain.
@@ -312,13 +388,13 @@ We looked at a few existing arrow .io games before building (Arrow.io, Archers.i
 
 ## What to add next
 
-1. **A second and third arena**: a beach with palm cover, a night harbor with lanterns, a windy cliff with jump pads.
-2. **Power-ups** that drop in the middle: a speed feather, a multi-shot quiver, a healing fruit.
+1. **Progression (pieces 2 and 3 of the plan)**: level up, a skill tree, saved progress that continues across visits, stages and more maps, and power-ups that drop in the arena. None of these are built yet; piece 1 only covers combat, weapons, skills, pickers and balance.
+2. **More arenas**: a beach with palm cover, a night harbor with lanterns, a windy cliff with jump pads.
 3. **Team mode** (3v3) and short first-to-15-knockout matches for faster games, plus a "time limited" score-hunt mode as in the original .io games.
 4. **Ranked or daily leaderboard**: a small server-side board of the best knockout counts per day. No login needed: keep the name on the device.
-5. **Better bots**: difficulty levels (easy, normal, hard), bots that use their perk (for example Long Shot bots keeping their distance), and a few bot habits (hold a lane, flank, back off when low).
-6. **More perks** as the roster grows, and a "random perk" button for quick play.
-7. **Phone polish**: a bigger draw ring on small screens, a short first-time tip for touch controls, and a perk tooltip on long press.
+5. **Better bots**: difficulty levels (easy, normal, hard) and a few bot habits (hold a lane, flank, back off when low). Bots already use every weapon type and all five skills.
+6. **More perks and weapons** as the roster grows, and a "random loadout" button for quick play.
+7. **Phone polish**: a bigger draw ring on small screens and a long-press tooltip on cards.
 8. **A real domain**: the game already has a permanent public URL on Render (https://arrow-arena-us34.onrender.com). Next: point your own domain at it, or move to a paid instance so it never sleeps.
 9. **Sound options**: separate sliders for music and effects, and one small looping island tune.
 10. **Spectator and rematch**: join mid-round right away (already works), and a quick "play again" for the group.
