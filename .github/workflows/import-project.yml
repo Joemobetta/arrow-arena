@@ -1,0 +1,41 @@
+name: import-project
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    if: "!contains(github.event.head_commit.message, 'Import Arrow Arena v5')"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch and unpack the project archive
+        run: |
+          set -euo pipefail
+          ok=0
+          for url in \
+            "https://tmpfiles.org/dl/1798246390.de0c3292d369b8c8/woAHqLBQMAQR/arrow-arena.tar.gz"; do
+            echo "Trying $url"
+            if curl -fsSL --retry 4 --retry-all-errors --retry-delay 3 --max-time 240 -o /tmp/arrow-arena.tar.gz "$url" && tar -tzf /tmp/arrow-arena.tar.gz > /dev/null 2>&1; then
+              ok=1
+              break
+            fi
+          done
+          if [ "$ok" != "1" ]; then echo "could not fetch the project archive"; exit 1; fi
+          ls -la /tmp/arrow-arena.tar.gz
+          rm -rf .github
+          tar -xzf /tmp/arrow-arena.tar.gz -C .
+      - name: Commit project files
+        run: |
+          set -euo pipefail
+          git config user.name "Joemobetta"
+          git config user.email "364079662+Joemobetta@users.noreply.github.com"
+          git add -A
+          git commit -m "Add combat feel pass and 44-weapon loadout system (piece 1)" -m "Faster base arrows with generous hit radius, 44 weapons in 10 classes with real mechanics, 5 active skills on their own button with cooldowns, weapon and skill pickers on the title screen, bots that use all of it, a balance runner across every weapon, and tests for the new systems." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
