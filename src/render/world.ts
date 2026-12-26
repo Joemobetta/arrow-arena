@@ -1,7 +1,8 @@
 // Wind-Waker-flavoured arena art: bright sea, sandy island, grassy field, stone blocks,
 // boulders, bushes and arrows. All shapes are drawn in code.
 import { WORLD_H, WORLD_W } from "../shared/constants";
-import { BUSHES, ROCKS, WALLS, type Circle, type Rect } from "../shared/map";
+import type { Circle, Rect } from "../shared/map";
+import { MAPS, type MapDef, type MapId } from "../shared/maps";
 import { OUT, circle, ellipse, fillRR, rr, seededRandom, strokeRR } from "./draw";
 import { skinOf } from "./skins";
 
@@ -376,20 +377,27 @@ export function drawMinimap(
   meId: string,
   players: Iterable<MinimapPlayer>,
   view: View,
+  map: MapDef = MAPS[0],
 ): void {
+  const th = MAP_THEME[map.id];
   const sx = w / WORLD_W;
   const sy = h / WORLD_H;
   ctx.clearRect(0, 0, w, h);
-  fillRR(ctx, 0, 0, w, h, 10, SAND);
-  fillRR(ctx, 2 + 4 * sx, 2 + 4 * sy, w - 4 - 8 * sx, h - 4 - 8 * sy, 8, GRASS);
-  ellipse(ctx, 800 * sx, 600 * sy, 178 * sx, 158 * sy, "#F2E0AA");
+  fillRR(ctx, 0, 0, w, h, 10, th.sand);
+  fillRR(ctx, 2 + 4 * sx, 2 + 4 * sy, w - 4 - 8 * sx, h - 4 - 8 * sy, 8, th.ground);
+  if (map.id === "island") ellipse(ctx, 800 * sx, 600 * sy, 178 * sx, 158 * sy, "#F2E0AA");
+  for (const r of map.water) fillRR(ctx, r.x * sx, r.y * sy, Math.max(2, r.w * sx), Math.max(2, r.h * sy), 1.5, th.water);
+  for (const c of map.pits) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx), th.pit);
+  for (const c of map.ice) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx), th.ice);
+  for (const r of map.bridges) fillRR(ctx, r.x * sx, r.y * sy, Math.max(2, r.w * sx), Math.max(2, r.h * sy), 1, "#C0854A");
+  for (const r of map.ramps) fillRR(ctx, r.x * sx, r.y * sy, Math.max(2, r.w * sx), Math.max(2, r.h * sy), 1, "#E9DEC4");
 
-  for (const wall of WALLS) {
+  for (const wall of map.walls) {
     fillRR(ctx, wall.x * sx, wall.y * sy, Math.max(2, wall.w * sx), Math.max(2, wall.h * sy), 1.5, STONE_SIDE);
     strokeRR(ctx, wall.x * sx, wall.y * sy, Math.max(2, wall.w * sx), Math.max(2, wall.h * sy), 1.5, "rgba(126,98,56,0.6)", 1);
   }
-  for (const c of BUSHES) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx * 0.8), "rgba(62,152,64,0.75)");
-  for (const c of ROCKS) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx * 0.8), ROCK_SHADE);
+  for (const c of map.bushes) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx * 0.8), "rgba(62,152,64,0.75)");
+  for (const c of map.rocks) circle(ctx, c.x * sx, c.y * sy, Math.max(1.4, c.r * sx * 0.8), ROCK_SHADE);
 
   for (const p of players) {
     if (!p.alive) continue;
@@ -415,4 +423,397 @@ export function drawMinimap(
   ctx.lineWidth = 1.4;
   ctx.strokeRect(vx + 0.5, vy + 0.5, Math.max(2, vw - 1), Math.max(2, vh - 1));
   ctx.restore();
+}
+
+// ---------------------------------------------------------------- maps (piece 4)
+
+export interface MapTheme {
+  sand: string;
+  sandSide: string;
+  sandLine: string;
+  ground: string;
+  groundAlt: string;
+  groundEdge: string;
+  path: string;
+  water: string;
+  pit: string;
+  ice: string;
+}
+
+export const MAP_THEME: Record<MapId, MapTheme> = {
+  island: { sand: SAND, sandSide: SAND_SIDE, sandLine: SAND_LINE, ground: GRASS, groundAlt: GRASS_LIGHT, groundEdge: "#4C9A3E", path: "#F2E0AA", water: "#2E93CF", pit: "#1E2F45", ice: "#9FE3FF" },
+  lagoon: { sand: "#F7E6B8", sandSide: "#E2C482", sandLine: "#C2974E", ground: "#86CE62", groundAlt: "#A0DF78", groundEdge: "#4C9A3E", path: "#F2E0AA", water: "#2E93CF", pit: "#1E2F45", ice: "#9FE3FF" },
+  ruins: { sand: "#E3D2A6", sandSide: "#C6B183", sandLine: "#9C875B", ground: "#BDB7A6", groundAlt: "#CBC5B4", groundEdge: "#756D5C", path: "#D6CBAA", water: "#2E93CF", pit: "#1E2F45", ice: "#9FE3FF" },
+  frost: { sand: "#DCEBF2", sandSide: "#B5CFDC", sandLine: "#8CA9B8", ground: "#EAF4FA", groundAlt: "#D8E9F4", groundEdge: "#93B6C9", path: "#CBE0EE", water: "#2E93CF", pit: "#1E2F45", ice: "#9FE3FF" },
+  spire: { sand: "#CFC8BA", sandSide: "#A8A294", sandLine: "#7E786C", ground: "#C6C0B2", groundAlt: "#D6D0C2", groundEdge: "#7E786C", path: "#E9DEC4", water: "#2E93CF", pit: "#1E2F45", ice: "#9FE3FF" },
+};
+
+/** Animated sea plus the ground of one map. Walls, rocks and bushes are drawn as entities. */
+export function drawArena(ctx: CanvasRenderingContext2D, t: number, map: MapDef, view: View): void {
+  drawSea(ctx, view, t);
+  const th = MAP_THEME[map.id];
+  switch (map.id) {
+    case "island":
+      drawIsland(ctx, t);
+      break;
+    case "lagoon":
+      drawLagoon(ctx, map, t, th);
+      break;
+    case "ruins":
+      drawRuins(ctx, map, t, th);
+      break;
+    case "frost":
+      drawFrost(ctx, map, t, th);
+      break;
+    case "spire":
+      drawSpire(ctx, map, t, th);
+      break;
+  }
+}
+
+/** Foam, sand ring and the grassy/stone ground of a map island. */
+function drawMapBase(ctx: CanvasRenderingContext2D, t: number, th: MapTheme): void {
+  const M = ISLAND_MARGIN;
+  const W = WORLD_W;
+  const H = WORLD_H;
+  ctx.save();
+  ctx.setLineDash([24, 20]);
+  ctx.lineDashOffset = -t * 12;
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 6;
+  rr(ctx, -M - 15, -M - 15, W + 2 * M + 30, H + 2 * M + 30, 104);
+  ctx.stroke();
+  ctx.setLineDash([10, 36]);
+  ctx.lineDashOffset = -t * 8;
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 4.5;
+  rr(ctx, -M - 31, -M - 31, W + 2 * M + 62, H + 2 * M + 62, 116);
+  ctx.stroke();
+  ctx.restore();
+  fillRR(ctx, -M - 2, -M + 18, W + 2 * M + 4, H + 2 * M, 100, th.sandSide);
+  strokeRR(ctx, -M - 2, -M + 18, W + 2 * M + 4, H + 2 * M, 100, th.sandLine, 6);
+  fillRR(ctx, -M, -M, W + 2 * M, H + 2 * M, 100, th.sand);
+  strokeRR(ctx, -M, -M, W + 2 * M, H + 2 * M, 100, th.sandLine, 6);
+  strokeRR(ctx, -M + 14, -M + 14, W + 2 * M - 28, H + 2 * M - 28, 90, "rgba(255,255,255,0.35)", 5);
+  fillRR(ctx, 0, 0, W, H, 46, th.ground);
+}
+
+/** Clip to the arena ground, draw inside `fn`, then erase the clip. */
+function inGround(ctx: CanvasRenderingContext2D, fn: () => void): void {
+  ctx.save();
+  rr(ctx, 0, 0, WORLD_W, WORLD_H, 46);
+  ctx.clip();
+  fn();
+  ctx.restore();
+}
+
+function waveMarks(ctx: CanvasRenderingContext2D, r: Rect, t: number): void {
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = "round";
+  const n = Math.max(2, Math.floor(r.h / 170));
+  for (let k = 0; k < n; k++) {
+    for (let j = 0; j < 2; j++) {
+      const hx = hash(r.x + 3 + j * 17, r.y + k * 29);
+      const hy = hash(r.y + 7 + j * 11, r.x + k * 41);
+      const px = r.x + r.w * (0.28 + 0.44 * hx) + Math.sin(t * 0.9 + k + j) * 5;
+      const py = r.y + 60 + ((r.h - 120) * (k + 0.15 + 0.6 * hy)) / Math.max(1, n);
+      ctx.beginPath();
+      ctx.arc(px, py, 12, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawBridge(ctx: CanvasRenderingContext2D, r: Rect): void {
+  ellipse(ctx, r.x + r.w / 2, r.y + r.h / 2 + 8, r.w * 0.56, r.h * 0.56, "rgba(14,52,72,0.22)");
+  fillRR(ctx, r.x, r.y, r.w, r.h, 9, "#C0854A");
+  strokeRR(ctx, r.x, r.y, r.w, r.h, 9, "#6E4520", 5);
+  ctx.save();
+  rr(ctx, r.x + 3, r.y + 3, r.w - 6, r.h - 6, 7);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(110,69,32,0.5)";
+  ctx.lineWidth = 2.6;
+  if (r.w >= r.h) {
+    for (let x = r.x + 14; x < r.x + r.w; x += 17) {
+      ctx.beginPath();
+      ctx.moveTo(x, r.y);
+      ctx.lineTo(x, r.y + r.h);
+      ctx.stroke();
+    }
+    fillRR(ctx, r.x, r.y, r.w, 9, 3, "#8A5A2B");
+    fillRR(ctx, r.x, r.y + r.h - 9, r.w, 9, 3, "#8A5A2B");
+  } else {
+    for (let y = r.y + 14; y < r.y + r.h; y += 17) {
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x + r.w, y);
+      ctx.stroke();
+    }
+    fillRR(ctx, r.x, r.y, 9, r.h, 3, "#8A5A2B");
+    fillRR(ctx, r.x + r.w - 9, r.y, 9, r.h, 3, "#8A5A2B");
+  }
+  ctx.restore();
+}
+
+function drawLagoon(ctx: CanvasRenderingContext2D, map: MapDef, t: number, th: MapTheme): void {
+  drawMapBase(ctx, t, th);
+  inGround(ctx, () => {
+    for (const p of PATCHES) ellipse(ctx, p.x, p.y, p.rx, p.ry, p.light ? "rgba(160,223,120,0.6)" : "rgba(104,180,72,0.4)", undefined, 0, p.rot);
+    ctx.strokeStyle = "rgba(64,145,58,0.6)";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    for (const tf of TUFTS) {
+      ctx.beginPath();
+      ctx.moveTo(tf.x - tf.s, tf.y - tf.s * 1.1);
+      ctx.lineTo(tf.x, tf.y);
+      ctx.lineTo(tf.x + tf.s, tf.y - tf.s * 1.2);
+      ctx.stroke();
+    }
+    // Water channels
+    for (const r of map.water) {
+      ellipse(ctx, r.x + r.w / 2, r.y + r.h / 2, r.w / 2 + 16, r.h / 2 + 10, "rgba(224,190,119,0.9)");
+      fillRR(ctx, r.x, r.y, r.w, r.h, 18, th.water);
+      fillRR(ctx, r.x + 22, r.y - 10, r.w - 44, r.h + 20, 14, "rgba(90,200,240,0.35)");
+      strokeRR(ctx, r.x + 5, r.y - 6, r.w - 10, r.h + 12, 16, "rgba(255,255,255,0.65)", 4);
+      waveMarks(ctx, r, t);
+    }
+  });
+  strokeRR(ctx, 0, 0, WORLD_W, WORLD_H, 46, th.groundEdge, 6);
+  for (const b of map.bridges) drawBridge(ctx, b);
+}
+
+function drawRuins(ctx: CanvasRenderingContext2D, map: MapDef, t: number, th: MapTheme): void {
+  drawMapBase(ctx, t, th);
+  inGround(ctx, () => {
+    const tile = 96;
+    for (let gy = 0; gy < WORLD_H / tile; gy++) {
+      for (let gx = 0; gx < WORLD_W / tile; gx++) {
+        if ((gx + gy) % 2 === 0) fillRR(ctx, gx * tile + 3, gy * tile + 3, tile - 6, tile - 6, 6, "rgba(214,207,190,0.5)");
+      }
+    }
+    ctx.strokeStyle = "rgba(117,109,92,0.42)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = 0; x <= WORLD_W; x += tile) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, WORLD_H);
+    }
+    for (let y = 0; y <= WORLD_H; y += tile) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(WORLD_W, y);
+    }
+    ctx.stroke();
+    // Gate paths through the four sides
+    fillRR(ctx, 768, 0, 64, WORLD_H, 0, "rgba(214,203,170,0.5)");
+    fillRR(ctx, 0, 568, WORLD_W, 64, 0, "rgba(214,203,170,0.5)");
+    // Moss and rubble
+    for (let i = 0; i < 26; i++) {
+      const x = 80 + hash(i, 3) * 1440;
+      const y = 80 + hash(i, 7) * 1040;
+      ellipse(ctx, x, y, 26 + hash(i, 11) * 38, 14 + hash(i, 13) * 18, i % 2 === 0 ? "rgba(120,170,92,0.35)" : "rgba(104,98,84,0.28)", undefined, 0, hash(i, 17) * 3);
+    }
+    // Central rosette
+    ellipse(ctx, 800, 600, 150, 130, undefined, "rgba(140,130,110,0.45)", 6);
+    ellipse(ctx, 800, 600, 96, 82, undefined, "rgba(140,130,110,0.35)", 4);
+    ctx.strokeStyle = "rgba(104,98,84,0.35)";
+    ctx.lineWidth = 2.6;
+    for (let i = 0; i < 7; i++) {
+      const x = 140 + hash(i, 23) * 1320;
+      const y = 140 + hash(i, 29) * 920;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 22, y + 14);
+      ctx.lineTo(x + 38, y + 8);
+      ctx.lineTo(x + 54, y + 28);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(70,64,52,0.08)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const y = 110 + i * 140;
+      ellipse(ctx, 800, y, 200 + i * 160, 60, "rgba(70,64,52,0.06)");
+    }
+    void t;
+  });
+  strokeRR(ctx, 0, 0, WORLD_W, WORLD_H, 46, th.groundEdge, 6);
+}
+
+function drawFrost(ctx: CanvasRenderingContext2D, map: MapDef, t: number, th: MapTheme): void {
+  drawMapBase(ctx, t, th);
+  inGround(ctx, () => {
+    for (const p of PATCHES) ellipse(ctx, p.x, p.y, p.rx, p.ry, p.light ? "rgba(255,255,255,0.7)" : "rgba(200,224,238,0.65)", undefined, 0, p.rot);
+    // Slope bands with downhill chevrons
+    for (const r of map.ramps) {
+      fillRR(ctx, r.x, r.y, r.w, r.h, 10, "rgba(180,210,228,0.6)");
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      for (let x = r.x + 22; x < r.x + r.w - 8; x += 34) {
+        ctx.beginPath();
+        ctx.moveTo(x, r.y + 8);
+        ctx.lineTo(x + 12, r.y + r.h / 2);
+        ctx.lineTo(x, r.y + r.h - 8);
+        ctx.stroke();
+      }
+    }
+    // Snow sparkle dots
+    for (let i = 0; i < 60; i++) {
+      const x = 30 + hash(i, 41) * 1540;
+      const y = 30 + hash(i, 43) * 1140;
+      circle(ctx, x, y, 1.8 + hash(i, 47) * 1.8, "rgba(255,255,255,0.8)");
+    }
+    // Ice patches
+    for (const c of map.ice) {
+      ellipse(ctx, c.x + 4, c.y + 6, c.r * 1.02, c.r * 0.92, "rgba(90,140,170,0.28)");
+      circle(ctx, c.x, c.y, c.r, "rgba(150,222,250,0.9)", "#FFFFFF", 5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r - 4, 0, Math.PI * 2);
+      ctx.clip();
+      ellipse(ctx, c.x - c.r * 0.25, c.y - c.r * 0.32, c.r * 0.55, c.r * 0.3, "rgba(255,255,255,0.55)", undefined, 0, -0.5);
+      ctx.strokeStyle = "rgba(255,255,255,0.7)";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      for (const off of [-0.4, 0.15, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(c.x - c.r * 0.7, c.y + c.r * (off + 0.35));
+        ctx.lineTo(c.x + c.r * 0.25, c.y + c.r * (off - 0.55));
+        ctx.stroke();
+      }
+      ctx.restore();
+      const tw = 0.5 + 0.5 * Math.sin(t * 3 + c.x * 0.03);
+      ctx.fillStyle = `rgba(255,255,255,${(0.45 + 0.45 * tw).toFixed(2)})`;
+      for (const [dx, dy] of [
+        [-0.45, -0.15],
+        [0.3, 0.25],
+      ]) {
+        ctx.beginPath();
+        const sx = c.x + dx * c.r;
+        const sy = c.y + dy * c.r;
+        ctx.moveTo(sx - 6, sy);
+        ctx.lineTo(sx + 6, sy);
+        ctx.moveTo(sx, sy - 6);
+        ctx.lineTo(sx, sy + 6);
+        ctx.stroke();
+      }
+    }
+  });
+  strokeRR(ctx, 0, 0, WORLD_W, WORLD_H, 46, th.groundEdge, 6);
+}
+
+function drawSpire(ctx: CanvasRenderingContext2D, map: MapDef, t: number, th: MapTheme): void {
+  drawMapBase(ctx, t, th);
+  inGround(ctx, () => {
+    for (const p of PATCHES) ellipse(ctx, p.x, p.y, p.rx, p.ry, p.light ? "rgba(222,216,202,0.55)" : "rgba(150,144,130,0.3)", undefined, 0, p.rot);
+    // Stone rings and faint paving
+    for (const r of [640, 480, 330, 210]) {
+      ellipse(ctx, 800, 600, r * 1.08, r * 0.94, undefined, "rgba(126,120,108,0.35)", 5);
+    }
+    ctx.strokeStyle = "rgba(126,120,108,0.28)";
+    ctx.lineWidth = 2.6;
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(800 + Math.cos(a) * 190, 600 + Math.sin(a) * 190);
+      ctx.lineTo(800 + Math.cos(a) * 900, 600 + Math.sin(a) * 900);
+      ctx.stroke();
+    }
+    // Corner towers
+    for (const [x, y] of [
+      [110, 110],
+      [1490, 110],
+      [1490, 1090],
+      [110, 1090],
+    ]) {
+      circle(ctx, x, y, 62, "rgba(150,144,130,0.35)", "rgba(126,120,108,0.45)", 5);
+      circle(ctx, x, y, 36, "rgba(222,216,202,0.6)", "rgba(126,120,108,0.4)", 4);
+    }
+    // The deep pit around the tower
+    for (const c of map.pits) {
+      circle(ctx, c.x, c.y, c.r + 12, "rgba(104,98,86,0.75)");
+      circle(ctx, c.x, c.y, c.r, th.pit, "#5E5646", 8);
+      circle(ctx, c.x, c.y, c.r * 0.8, "#15223A");
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r * 0.62, Math.PI * 1.1, Math.PI * 1.55);
+      ctx.stroke();
+      void t;
+    }
+    // Ramps and the tower platform on the high ground
+    for (const r of map.ramps) {
+      fillRR(ctx, r.x, r.y + 7, r.w, r.h, 12, "rgba(60,54,44,0.28)");
+      fillRR(ctx, r.x, r.y, r.w, r.h, 12, "#E4DAC3");
+      strokeRR(ctx, r.x, r.y, r.w, r.h, 12, "#8B7B5C", 6);
+      ctx.strokeStyle = "rgba(139,123,92,0.45)";
+      ctx.lineWidth = 3;
+      if (r.w >= r.h) {
+        for (let x = r.x + 26; x < r.x + r.w - 10; x += 36) {
+          ctx.beginPath();
+          ctx.moveTo(x, r.y + 10);
+          ctx.lineTo(x, r.y + r.h - 10);
+          ctx.stroke();
+        }
+      } else {
+        for (let y = r.y + 26; y < r.y + r.h - 10; y += 36) {
+          ctx.beginPath();
+          ctx.moveTo(r.x + 10, y);
+          ctx.lineTo(r.x + r.w - 10, y);
+          ctx.stroke();
+        }
+      }
+    }
+    fillRR(ctx, 742, 546, 128, 128, 16, "rgba(60,54,44,0.28)");
+    fillRR(ctx, 738, 538, 124, 124, 16, "#F3E8CF");
+    strokeRR(ctx, 738, 538, 124, 124, 16, "#8B7B5C", 6);
+    fillRR(ctx, 762, 562, 76, 76, 12, "#E9D9B4");
+    strokeRR(ctx, 762, 562, 76, 76, 12, "#B49B6B", 4);
+    ctx.fillStyle = "#8B7B5C";
+    ctx.beginPath();
+    ctx.moveTo(800, 574);
+    ctx.lineTo(826, 600);
+    ctx.lineTo(800, 626);
+    ctx.lineTo(774, 600);
+    ctx.closePath();
+    ctx.fill();
+    circle(ctx, 800, 600, 8, "#F3E8CF");
+  });
+  strokeRR(ctx, 0, 0, WORLD_W, WORLD_H, 46, th.groundEdge, 6);
+}
+
+/** Small top-down preview of a map for the picker cards. Fits any w x h box (4:3 looks best). */
+export function drawMapThumb(ctx: CanvasRenderingContext2D, map: MapDef, w: number, h: number): void {
+  const th = MAP_THEME[map.id];
+  const k = Math.min(w / WORLD_W, h / WORLD_H);
+  const ox = (w - WORLD_W * k) / 2;
+  const oy = (h - WORLD_H * k) / 2;
+  const X = (v: number): number => ox + v * k;
+  const Y = (v: number): number => oy + v * k;
+  ctx.clearRect(0, 0, w, h);
+  fillRR(ctx, 0, 0, w, h, 8, th.water);
+  if (map.id === "island") {
+    fillRR(ctx, X(-40), Y(-40), (WORLD_W + 80) * k, (WORLD_H + 80) * k, 8, th.sand);
+    fillRR(ctx, X(0), Y(0), WORLD_W * k, WORLD_H * k, 6, th.ground);
+    ellipse(ctx, X(800), Y(600), 178 * k, 158 * k, th.path);
+  } else {
+    fillRR(ctx, X(-60), Y(-60), (WORLD_W + 120) * k, (WORLD_H + 120) * k, 8, th.sand);
+    fillRR(ctx, X(0), Y(0), WORLD_W * k, WORLD_H * k, 6, th.ground);
+  }
+  for (const r of map.water) fillRR(ctx, X(r.x), Y(r.y), r.w * k, r.h * k, 2, th.water);
+  for (const c of map.ice) circle(ctx, X(c.x), Y(c.y), c.r * k, th.ice);
+  for (const c of map.pits) circle(ctx, X(c.x), Y(c.y), c.r * k, th.pit);
+  for (const c of map.ice) circle(ctx, X(c.x), Y(c.y), c.r * k, undefined, "rgba(255,255,255,0.8)", 1.2);
+  for (const r of map.bridges) fillRR(ctx, X(r.x), Y(r.y), r.w * k, r.h * k, 2, "#C0854A");
+  for (const r of map.ramps) fillRR(ctx, X(r.x), Y(r.y), r.w * k, r.h * k, 2, "#E4DAC3");
+  for (const c of map.bushes) circle(ctx, X(c.x), Y(c.y), Math.max(2, c.r * k * 0.9), "rgba(62,152,64,0.8)");
+  for (const c of map.rocks) circle(ctx, X(c.x), Y(c.y), Math.max(2, c.r * k), "#90A4B8");
+  for (const r of map.walls) fillRR(ctx, X(r.x), Y(r.y), Math.max(2, r.w * k), Math.max(2, r.h * k), 1.2, "#7E6238");
+  if (map.id === "spire") {
+    fillRR(ctx, X(738), Y(538), 124 * k, 124 * k, 2, "#F3E8CF");
+    fillRR(ctx, X(762), Y(562), 76 * k, 76 * k, 2, "#B49B6B");
+  }
 }

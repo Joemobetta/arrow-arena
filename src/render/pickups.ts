@@ -2,6 +2,26 @@
 import { BUFF_INFO, type BuffKey } from "../shared/rules";
 import { OUT, circle, ellipse } from "./draw";
 
+/** Small filled and stroked rounded box for the icons. */
+function fillRR2(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string,
+  lw: number,
+): void {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+  ctx.stroke();
+}
+
 function star(ctx: CanvasRenderingContext2D, x: number, y: number, outer: number, inner: number, points: number, rot: number): void {
   ctx.beginPath();
   for (let i = 0; i < points * 2; i++) {
@@ -121,7 +141,7 @@ export function drawPickup(
       ctx.stroke();
       ctx.restore();
     }
-  } else {
+  } else if (buff === "guard") {
     // Shield: a guard bubble.
     ctx.fillStyle = color;
     ctx.strokeStyle = OUT;
@@ -141,6 +161,163 @@ export function drawPickup(
     ctx.lineTo(x - 1, cy + 3);
     ctx.lineTo(x + 5, cy - 4);
     ctx.stroke();
+  } else if (buff === "shield") {
+    // Shield Charge: an instant round bubble.
+    circle(ctx, x, cy, 11.5, "#CFEFFF", OUT, 2.6);
+    circle(ctx, x, cy, 11.5, undefined, color, 3);
+    circle(ctx, x - 4.5, cy - 4.5, 2.8, "#FFFFFF");
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(x, cy, 5.5, Math.PI * 0.15, Math.PI * 1.15);
+    ctx.stroke();
+  } else if (buff === "haste") {
+    // Haste Burst: speed lines with an arrow head.
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 5.5;
+    for (const dy of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 11, cy + dy);
+      ctx.lineTo(x + (dy === 0 ? 5 : 1), cy + dy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    for (const dy of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 11, cy + dy);
+      ctx.lineTo(x + (dy === 0 ? 5 : 1), cy + dy);
+      ctx.stroke();
+    }
+    ctx.fillStyle = color;
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, cy);
+    ctx.lineTo(x + 3, cy - 6.5);
+    ctx.lineTo(x + 3, cy + 6.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (buff === "vamp") {
+    // Vampiric Tip: a blood drop with a fang glint.
+    ctx.fillStyle = color;
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x, cy - 12);
+    ctx.bezierCurveTo(x + 10, cy - 1, x + 9, cy + 10, x, cy + 11);
+    ctx.bezierCurveTo(x - 9, cy + 10, x - 10, cy - 1, x, cy - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.moveTo(x - 3, cy + 1);
+    ctx.lineTo(x - 0.5, cy + 8);
+    ctx.lineTo(x + 2, cy + 1);
+    ctx.closePath();
+    ctx.fill();
+  } else if (buff === "bouncy") {
+    // Bouncy Shot: an arrow zig-zagging off a wall.
+    ctx.fillStyle = "#FFFFFF";
+    fillRR2(ctx, x - 11, cy + 8, 22, 4, 2, color, 2);
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, cy - 9);
+    ctx.lineTo(x - 1, cy + 5);
+    ctx.lineTo(x + 9, cy - 10);
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, cy - 9);
+    ctx.lineTo(x - 1, cy + 5);
+    ctx.lineTo(x + 9, cy - 10);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, cy - 12);
+    ctx.lineTo(x + 3, cy - 10);
+    ctx.lineTo(x + 8, cy - 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (buff === "twin") {
+    // Twin Shot: two arrows side by side.
+    for (const dy of [-5, 5]) {
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(x - 10, cy + dy);
+      ctx.lineTo(x + 6, cy + dy);
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x - 10, cy + dy);
+      ctx.lineTo(x + 6, cy + dy);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 13, cy + dy);
+      ctx.lineTo(x + 5, cy + dy - 4.2);
+      ctx.lineTo(x + 5, cy + dy + 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (buff === "heavy") {
+    // Heavy Tip: a big weight.
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(x, cy - 5, 5.5, Math.PI, 0);
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(x, cy - 5, 5.5, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x - 9, cy - 4);
+    ctx.lineTo(x + 9, cy - 4);
+    ctx.lineTo(x + 11, cy + 10);
+    ctx.lineTo(x - 11, cy + 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 10px Fredoka, 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("KG", x, cy + 3.5);
+  } else {
+    // Golden Orb: a shining gold star.
+    ctx.fillStyle = "#FFD34E";
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rr = i % 2 === 0 ? 12 : 5.2;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = x + Math.cos(a) * rr;
+      const py = cy + Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    circle(ctx, x - 3, cy - 3, 2.2, "#FFF7C2");
   }
 
   // Label above the orb (short, clear, readable on a phone)

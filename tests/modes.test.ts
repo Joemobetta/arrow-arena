@@ -486,9 +486,9 @@ describe("PvE bot count and difficulty", () => {
 });
 
 describe("story mode stages", () => {
-  it("has five stages in order with names, intros, goals and a mix of goals", () => {
-    expect(STORY_COUNT).toBe(5);
-    expect(STAGES.length).toBe(5);
+  it("has eight stages in order with names, intros, goals and a mix of goals", () => {
+    expect(STORY_COUNT).toBe(8);
+    expect(STAGES.length).toBe(8);
     const kinds = new Set(STAGES.map((s) => s.goal.kind));
     expect(kinds.has("knockouts")).toBe(true);
     expect(kinds.has("survive")).toBe(true);
@@ -502,8 +502,10 @@ describe("story mode stages", () => {
       expect(st.bots).toBeGreaterThanOrEqual(1);
     });
     expect(STAGES[4].bossWeapon).toBeTruthy();
+    expect(STAGES[7].bossWeapon).toBeTruthy();
     expect(stageIndex("crag")).toBe(4);
-    expect(stageIndex(99)).toBe(4);
+    expect(stageIndex("baron")).toBe(7);
+    expect(stageIndex(99)).toBe(7);
     expect(stageIndex("bogus")).toBe(0);
 
     const r = storyRulesFor("shore");

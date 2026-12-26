@@ -18,11 +18,13 @@ import { wrapWeapon } from "../../src/shared/weapons";
 import {
   ONLINE_RULES,
   describeRules,
+  resolveMapChoice,
   rulesForCustom,
   rulesForPve,
   type GameMode,
   type MatchRules,
 } from "../../src/shared/rules";
+import { mapById } from "../../src/shared/maps";
 import { storyRulesFor } from "../../src/shared/story";
 import { sanitizeNodes } from "../../src/shared/skilltree";
 import { ArenaState, PickupState, PlayerState, ProjectileState, TurretState } from "./ArenaState";
@@ -38,11 +40,14 @@ export interface JoinOptions {
   /** PvE room: bot count and difficulty. */
   botCount?: number;
   difficulty?: string;
-  /** Custom room: timerMin, lives, spawnItems, spawnHealth, botCount, difficulty (or inside `custom`). */
+  /** Map pick: a map id or "random" (default). Story also accepts "stage". */
+  map?: string;
+  /** Custom room: timerMin, lives, spawnItems, spawnHealth, spawnRate, map, botCount, difficulty (or inside `custom`). */
   timerMin?: number;
   lives?: number;
   spawnItems?: boolean;
   spawnHealth?: boolean;
+  spawnRate?: string;
   custom?: Record<string, unknown>;
   /** Spent skill tree nodes (id -> rank). Cleaned on join; read once and fixed for this fighter. */
   nodes?: Record<string, unknown>;
@@ -71,13 +76,14 @@ function round2(n: number): number {
 /** Rules for a room, decided by the room type and the options of the client that created it. */
 export function rulesForRoom(roomName: string, options: JoinOptions = {}): MatchRules {
   const opts = options ?? {};
-  if (roomName === "story") return storyRulesFor(opts.stage);
+  if (roomName === "story") return storyRulesFor(opts.stage, opts.map);
   if (roomName === "pve") return rulesForPve(opts);
   if (roomName === "custom") {
     const raw = opts.custom && typeof opts.custom === "object" ? opts.custom : opts;
     return rulesForCustom(raw);
   }
-  return { ...ONLINE_RULES };
+  // Online: random map unless the host (the room creator) picked one.
+  return { ...ONLINE_RULES, mapId: resolveMapChoice(opts.map, "random") };
 }
 
 export class ArenaRoom extends Room {
@@ -94,7 +100,7 @@ export class ArenaRoom extends Room {
     // Story, PvE and custom rooms are made fresh per match by their creator; online is the public arena.
     const mode: GameMode = this.roomName === "story" ? "story" : this.roomName === "pve" ? "pve" : this.roomName === "custom" ? "custom" : "online";
     this.rules = rulesForRoom(this.roomName, options);
-    this.rulesText = describeRules(this.rules);
+    this.rulesText = `${describeRules(this.rules)} · ${mapById(this.rules.mapId).name}`;
     this.sim = new ArenaSim(Math.random, this.rules);
     // Fixed-bot matches (story, PvE, custom) get their bots before the player arrives.
     this.sim.fillFixedBots();
@@ -173,6 +179,7 @@ export class ArenaRoom extends Room {
         case "skill":
         case "respawn":
         case "pickup":
+        case "bossMove":
           this.broadcast(ev.type, ev);
           break;
         case "matchEnd":
@@ -209,6 +216,8 @@ export class ArenaRoom extends Room {
     st.endReason = sim.endReason;
     st.stageName = sim.rules.stageName;
     st.goalText = sim.rules.goalText;
+    st.mapId = sim.map.id;
+    st.mapName = sim.map.name;
 
     let humans = 0;
     for (const [id, p] of sim.players) {
@@ -251,6 +260,12 @@ export class ArenaRoom extends Room {
       sp.power = p.powerIn > 0;
       sp.rapid = p.rapidIn > 0;
       sp.swift = p.swiftIn > 0;
+      sp.haste = p.hasteIn > 0;
+      sp.vamp = p.vampIn > 0;
+      sp.bouncy = p.bouncyIn > 0;
+      sp.twin = p.twinIn > 0;
+      sp.heavy = p.heavyIn > 0;
+      sp.golden = p.goldIn > 0;
     }
     st.humans = humans;
     for (const id of [...st.players.keys()]) {

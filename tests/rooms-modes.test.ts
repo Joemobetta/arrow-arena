@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createGameServer } from "../server/app";
 import { maxHpForPlayer } from "../src/shared/rules";
+import { MAP_IDS, mapById } from "../src/shared/maps";
 
 (process as unknown as { send?: unknown }).send = undefined;
 
@@ -225,6 +226,58 @@ describe("game mode rooms over real connections", () => {
     expect(st.players.get(room.sessionId).lives).toBe(-1);
     await room.leave(true);
   }, 15000);
+
+  it("every map loads on the server: collision data, map name in the HUD line, random picks resolved", async () => {
+    for (const id of MAP_IDS) {
+      const c = await newClient();
+      const room = await c.create("custom", {
+        name: "Mapper",
+        map: id,
+        custom: { map: id, timerMin: 1, lives: 0, spawnItems: false, spawnHealth: false, botCount: 0, difficulty: "normal" },
+      });
+      await waitFor(() => (room.state as any)?.players?.has(room.sessionId), `${id} player in state`);
+      const st = room.state as any;
+      expect(st.mapId).toBe(id);
+      expect(st.mapName).toBe(mapById(id).name);
+      expect(st.rulesText).toContain(mapById(id).name);
+      await room.leave(true);
+    }
+    // Random pick: the server rolls one concrete map and shows it.
+    const c = await newClient();
+    const rnd = await c.create("custom", {
+      name: "Random",
+      custom: { map: "random", timerMin: 1, lives: 0, spawnItems: false, spawnHealth: false, botCount: 0, difficulty: "normal" },
+    });
+    await waitFor(() => (rnd.state as any)?.players?.has(rnd.sessionId), "random player in state");
+    const rs = rnd.state as any;
+    expect(MAP_IDS).toContain(rs.mapId);
+    expect(rs.rulesText).toContain(rs.mapName);
+    await rnd.leave(true);
+
+    // Story stage 6 plays on Lagoon Lanes; stage 8 is the 450 HP goofy boss on the Spire.
+    const c2 = await newClient();
+    const tide = await c2.create("story", { name: "Hero", stage: "tide" });
+    await waitFor(() => (tide.state as any)?.players?.has(tide.sessionId), "tide player in state");
+    const ts = tide.state as any;
+    expect(ts.stageName).toContain("Stage 6");
+    expect(ts.mapId).toBe("lagoon");
+    expect(ts.mapName).toBe("Lagoon Lanes");
+    expect(ts.rulesText).toContain("Lagoon Lanes");
+    await tide.leave(true);
+
+    const c3 = await newClient();
+    const baron = await c3.create("story", { name: "Hero", stage: "baron" });
+    await waitFor(() => (baron.state as any)?.players?.has(baron.sessionId), "baron player in state");
+    const bs = baron.state as any;
+    expect(bs.mapId).toBe("spire");
+    expect(bs.rulesText).toContain("Baron Bumbershoot");
+    let boss: any = null;
+    for (const p of bs.players.values()) if (p.boss) boss = p;
+    expect(boss).toBeTruthy();
+    expect(boss.name).toBe("Baron Bumbershoot");
+    expect(boss.hp).toBe(450);
+    await baron.leave(true);
+  }, 30000);
 
   it("skill tree nodes: sent at join, cleaned by the server, and fixed for the match", async () => {
     const c1 = await newClient();

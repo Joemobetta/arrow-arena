@@ -340,7 +340,7 @@ describe("levels, skill points and the skill tree rules", () => {
     expect(junk.nodes).toEqual({});
     expect(junk.unlockedPerks).toEqual([1]);
     expect(junk.storyCleared).toEqual([S1]);
-    expect(junk.stats).toEqual({ knockouts: 0, wins: 0, matches: 4, bestStage: 5 });
+    expect(junk.stats).toEqual({ knockouts: 0, wins: 0, matches: 4, bestStage: STAGES.length });
     expect(sanitizeProgress(null)).toEqual(freshProgress());
   });
 

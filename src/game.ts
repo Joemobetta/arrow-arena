@@ -9,7 +9,7 @@ import {
   WORLD_W,
   clamp,
 } from "./shared/constants";
-import { BUSHES, ROCKS, WALLS } from "./shared/map";
+import { mapById, mapWalkSolids, type MapDef } from "./shared/maps";
 import { moveCircle } from "./shared/physics";
 import { moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
 import { skillOf } from "./shared/skills";
@@ -18,7 +18,10 @@ import type { RankingRow } from "./shared/sim";
 import type { AwardInfo, XpSummary } from "./shared/progress";
 import {
   BUFF_INFO,
+  HASTE_MULT,
+  HASTE_STRONG,
   SWIFT_MULT,
+  SWIFT_STRONG,
   maxHpForPlayer,
   type BuffKey,
   type GameMode,
@@ -34,15 +37,7 @@ import { Particles } from "./render/particles";
 import { drawPickup } from "./render/pickups";
 import { skinOf } from "./render/skins";
 import { drawExplosion, drawProjectile, drawSwingArc, drawTurret } from "./render/weapons";
-import {
-  drawBush,
-  drawIsland,
-  drawMinimap,
-  drawRock,
-  drawSea,
-  drawWall,
-  type View,
-} from "./render/world";
+import { drawArena, drawBush, drawMinimap, drawRock, drawWall, type View } from "./render/world";
 
 interface PlayerView {
   name: string;
@@ -82,6 +77,12 @@ interface PlayerView {
   power: boolean;
   rapid: boolean;
   swift: boolean;
+  haste: boolean;
+  vamp: boolean;
+  bouncy: boolean;
+  twin: boolean;
+  heavy: boolean;
+  golden: boolean;
 }
 
 interface PickupView {
@@ -129,6 +130,8 @@ interface StateView {
   endReason: string;
   stageName: string;
   goalText: string;
+  mapId: string;
+  mapName: string;
   players: Map<string, PlayerView>;
   projectiles: Map<string, ProjectileView>;
   turrets: Map<string, TurretView>;
@@ -310,6 +313,9 @@ export class Game {
   /** Mode and story stage of the current room (from the join options). */
   private mode: GameMode = "online";
   private stageIndex = 0;
+  /** Active map of the current room (from the synced state). */
+  private map: MapDef = mapById("island");
+  private mapId = "";
   private seenPickups = new Set<string>();
 
   // HUD caches
@@ -424,6 +430,12 @@ export class Game {
     this.mode = extra.mode ?? "online";
     this.stageIndex = extra.stage ?? 0;
     await this.net.join(name, skin, perk, weapon, skill, extra);
+    // Wait for the first state patch so the map name (random picks included) is known.
+    for (let i = 0; i < 40; i++) {
+      const st = this.room?.state as unknown as StateView | undefined;
+      if (st && st.mapName) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
   }
 
   /** Leave the current match and go back to the title screen. */
@@ -448,6 +460,12 @@ export class Game {
     this.attached = false;
     this.input.setEnabled(false);
     await this.net.leave();
+  }
+
+  /** Name of the map the current room plays on. */
+  get mapName(): string {
+    const state = this.room?.state as unknown as StateView | undefined;
+    return state?.mapName || this.map.name;
   }
 
   setTouchMode(on: boolean): void {
@@ -486,12 +504,14 @@ export class Game {
     this.hudCache.timer = "";
     this.hudCache.timedOut = false;
     this.seenPickups.clear();
+    this.map = mapById("island");
+    this.mapId = "";
     this.stateReady = false;
     this.hideRoundEnd();
     this.hideMatchEnd();
     this.input.setEnabled(true);
     this.elHud.classList.remove("hidden");
-    document.getElementById("title")?.classList.add("hidden");
+    // The title screen stays up until main.ts has shown the picked map on the loading line.
     if (!this.running) {
       this.running = true;
       this.lastT = performance.now() / 1000;
@@ -513,12 +533,13 @@ export class Game {
     this.needSnap = true;
     this.hintUntil = this.time + 10;
     const myWeapon = weaponOf(me?.weapon ?? 0);
+    const mapName = state.mapName || this.map.name;
     if (state.mode === "story" && state.stageName) {
-      this.showBanner(state.stageName, state.goalText || `${myWeapon.name} is ready!`, 2600);
+      this.showBanner(state.stageName, `${mapName} · ${state.goalText || `${myWeapon.name} is ready!`}`, 2800);
     } else {
       this.showBanner(
         `Round ${state.round}`,
-        state.phase === "playing" ? `${myWeapon.name} is ready!` : "Next round is starting soon",
+        state.phase === "playing" ? `${mapName} · ${myWeapon.name} is ready!` : "Next round is starting soon",
         2200,
       );
     }
@@ -695,9 +716,21 @@ export class Game {
           if (kind === "health") this.toast("Health +35", "gold");
           else {
             const info = BUFF_INFO[(p.buff as BuffKey) in BUFF_INFO ? (p.buff as BuffKey) : "power"];
-            this.toast(`${info.name}! ${info.blurb}`, "gold");
+            if (p.buff === "golden" && typeof p.gold === "string" && (p.gold as BuffKey) in BUFF_INFO) {
+              const g = BUFF_INFO[p.gold as BuffKey];
+              this.toast(`${info.name} → ${g.name}! ${g.blurb}`, "gold");
+            } else {
+              this.toast(`${info.name}! ${info.blurb}`, "gold");
+            }
           }
         }
+        break;
+      }
+      case "bossMove": {
+        this.toast(`${this.nameOf(p.id)}: Bounce Barrage!`, "red");
+        this.sfx.boom();
+        this.particles.sparkle(p.x, p.y - 30);
+        this.shake = Math.max(this.shake, 0.35);
         break;
       }
       case "matchEnd": {
@@ -708,7 +741,7 @@ export class Game {
       case "roundStart": {
         const round = Number(p.round) || 1;
         this.hideRoundEnd();
-        this.showBanner(`Round ${round}`, "Attack!", 1900);
+        this.showBanner(`Round ${round}`, round === 1 ? `${this.mapName} · Attack!` : "Attack!", 2000);
         this.sfx.roundStart();
         this.particles.clear();
         this.slashes = [];
@@ -913,6 +946,11 @@ export class Game {
     const state = room?.state as unknown as StateView | undefined;
     if (!this.attached || !room || !state || !state.players) return;
     if (!this.stateReady) this.onFirstState(state);
+    const mid = state.mapId || "island";
+    if (mid !== this.mapId) {
+      this.mapId = mid;
+      this.map = mapById(mid);
+    }
 
     const me = state.players.get(this.meId) ?? null;
     this.applyTouchClass(false);
@@ -1009,8 +1047,10 @@ export class Game {
       my /= len;
     }
     const charging = this.attackingNow && isCharge(weaponOf(me.weapon));
-    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (charging ? DRAW_SLOW : 1) * (me.swift ? SWIFT_MULT : 1);
-    const pos = moveCircle(this.pred.x, this.pred.y, PLAYER_RADIUS, mx * speed * dt, my * speed * dt);
+    const swiftMult = me.swift ? (me.golden ? SWIFT_STRONG : SWIFT_MULT) : 1;
+    const hasteMult = me.haste ? (me.golden ? HASTE_STRONG : HASTE_MULT) : 1;
+    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (charging ? DRAW_SLOW : 1) * swiftMult * hasteMult;
+    const pos = moveCircle(this.pred.x, this.pred.y, PLAYER_RADIUS, mx * speed * dt, my * speed * dt, mapWalkSolids(this.map));
     this.pred.x = pos.x;
     this.pred.y = pos.y;
 
@@ -1252,17 +1292,16 @@ export class Game {
     ctx.scale(this.scale, this.scale);
     ctx.translate(-this.cam.x, -this.cam.y);
 
-    drawSea(ctx, view, this.time);
-    drawIsland(ctx, this.time);
+    drawArena(ctx, this.time, this.map, view);
     for (const pk of state.pickups.values()) {
       drawPickup(ctx, pk.x, pk.y, pk.kind === "health" ? "health" : "item", pk.buff, this.time, pk.ttl);
     }
 
     type Ent = { y: number; draw: () => void };
     const ents: Ent[] = [];
-    for (const w of WALLS) ents.push({ y: w.y + w.h, draw: () => drawWall(ctx, w) });
-    for (const c of ROCKS) ents.push({ y: c.y + c.r * 0.55, draw: () => drawRock(ctx, c) });
-    for (const c of BUSHES) ents.push({ y: c.y + c.r * 0.3, draw: () => drawBush(ctx, c, this.time) });
+    for (const w of this.map.walls) ents.push({ y: w.y + w.h, draw: () => drawWall(ctx, w) });
+    for (const c of this.map.rocks) ents.push({ y: c.y + c.r * 0.55, draw: () => drawRock(ctx, c) });
+    for (const c of this.map.bushes) ents.push({ y: c.y + c.r * 0.3, draw: () => drawBush(ctx, c, this.time) });
 
     const labels: Array<{ x: number; y: number; p: PlayerView; isMe: boolean }> = [];
     for (const [id, p] of state.players) {
@@ -1334,16 +1373,26 @@ export class Game {
         ctx.arc(v.x, v.y - 38, 40 + Math.sin(this.time * 30) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
-      if (p.power || p.rapid || p.swift) {
+      if (p.power || p.rapid || p.swift || p.haste || p.vamp || p.bouncy || p.twin || p.heavy || p.golden) {
         // Pickup buff dots orbit the fighter in the buff colour.
         const cols: string[] = [];
         if (p.power) cols.push(BUFF_INFO.power.color);
         if (p.rapid) cols.push(BUFF_INFO.rapid.color);
         if (p.swift) cols.push(BUFF_INFO.swift.color);
+        if (p.haste) cols.push(BUFF_INFO.haste.color);
+        if (p.vamp) cols.push(BUFF_INFO.vamp.color);
+        if (p.bouncy) cols.push(BUFF_INFO.bouncy.color);
+        if (p.twin) cols.push(BUFF_INFO.twin.color);
+        if (p.heavy) cols.push(BUFF_INFO.heavy.color);
+        if (p.golden) cols.push(BUFF_INFO.golden.color);
         cols.forEach((col, ci) => {
           const a = this.time * 3.4 + (ci * Math.PI * 2) / cols.length;
           circle(ctx, v.x + Math.cos(a) * 36, v.y - 42 + Math.sin(a) * 22, 4.6, col, OUT, 1.8);
         });
+        if (p.golden) {
+          // Golden aura ring while a strong buff is active.
+          circle(ctx, v.x, v.y - 42, 30, undefined, "rgba(255,200,61,0.75)", 2.5);
+        }
       }
       if (p.frozen) {
         ellipse(ctx, v.x, v.y + 2, 28, 10, "rgba(159,232,255,0.4)");
@@ -1909,7 +1958,7 @@ export class Game {
       const mm = this.mmCtx;
       mm.setTransform(2, 0, 0, 2, 0, 0);
       const players = [...state.players.entries()].map(([id, p]) => ({ id, x: p.x, y: p.y, alive: p.alive, skin: p.skin }));
-      drawMinimap(mm, 180, 135, this.meId, players, this.view);
+      drawMinimap(mm, 180, 135, this.meId, players, this.view, this.map);
     }
     void dt;
   }

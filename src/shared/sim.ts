@@ -32,27 +32,51 @@ import {
   weaponOf,
   wrapWeapon,
 } from "./weapons";
-import { SPAWNS } from "./map";
+import { mapById, mapSightSolids, mapWalkSolids, type MapDef } from "./maps";
+import type { Solids } from "./physics";
 import { hasLineOfSight, moveCircle, pointBlocked, raycastStatic, resolveCircle, segmentCircle } from "./physics";
 import {
   BASE_RULES,
-  BUFFS,
+  BOUNCY_MS,
+  BOUNCY_STRONG,
   BUFF_MS,
   DIFFICULTY,
+  GOLD_MS,
   GUARD_MS,
   GUARD_SHIELD,
+  GUARD_STRONG,
+  HASTE_MULT,
+  HASTE_MS,
+  HASTE_STRONG,
   HEAL_AMOUNT,
   HEALTH_EVERY_MS,
   HEALTH_FIRST_MS,
+  HEAVY_MULT,
+  HEAVY_MS,
+  HEAVY_STRONG,
   ITEM_EVERY_MS,
   ITEM_FIRST_MS,
   MAX_PICKUPS,
   PICKUP_RADIUS,
   PICKUP_TTL_MS,
   POWER_MULT,
+  POWER_STRONG,
   RAPID_MULT,
+  RAPID_STRONG,
+  SHIELD_CHARGE,
+  SHIELD_MS,
+  SHIELD_STRONG,
+  SPAWN_RATE_FACTOR,
   SWIFT_MULT,
+  SWIFT_STRONG,
+  TWIN_FAN,
+  TWIN_MS,
+  VAMP_MS,
+  VAMP_SHARE,
+  VAMP_STRONG,
   maxHpForPlayer,
+  pickGoldBuff,
+  pickItemBuff,
   type BuffKey,
   type MatchRules,
   type StageGoal,
@@ -161,6 +185,21 @@ export interface SimPlayer {
   powerIn: number;
   rapidIn: number;
   swiftIn: number;
+  hasteIn: number;
+  vampIn: number;
+  bouncyIn: number;
+  twinIn: number;
+  heavyIn: number;
+  /** Golden Orb: strong buff timer and which buff it boosts. */
+  goldIn: number;
+  goldBuff: BuffKey | null;
+  /** Boss special move: next use timer, move kind and HP multiplier. */
+  specialIn: number;
+  bossMove: "bounce" | null;
+  bossHpMult: number;
+  /** Ice sliding momentum in px/s (only used on ice patches). */
+  iceVx: number;
+  iceVy: number;
   /** Spent skill tree nodes (fixed at join; bots always have none). */
   nodes: NodeRanks;
   /** Node bonuses worked out from `nodes` when the fighter is made. */
@@ -252,7 +291,8 @@ export type SimEvent =
   | { type: "respawn"; id: string; x: number; y: number }
   | { type: "roundStart"; round: number }
   | { type: "roundEnd"; round: number; ranking: RankingRow[]; winnerIds: string[] }
-  | { type: "pickup"; player: string; pickup: number; kind: "item" | "health"; buff: BuffKey; x: number; y: number }
+  | { type: "pickup"; player: string; pickup: number; kind: "item" | "health"; buff: BuffKey; gold?: BuffKey; x: number; y: number }
+  | { type: "bossMove"; id: string; x: number; y: number }
   | { type: "matchEnd"; outcome: "win" | "lose"; reason: "timer" | "lives" | "knockouts" | "boss"; ranking: RankingRow[]; winnerIds: string[] };
 
 const TAU = Math.PI * 2;
@@ -333,6 +373,10 @@ export class ArenaSim {
   phaseEndsAt = 0;
   /** Match rules: mode, timer, lives, spawns, bots, difficulty, story goal. */
   rules: MatchRules;
+  /** Active map and its collision sets (walk = walls, rocks, water, pits; sight = walls, rocks). */
+  readonly map: MapDef;
+  private walk: Solids;
+  private sight: Solids;
   players = new Map<string, SimPlayer>();
   projectiles = new Map<number, SimProjectile>();
   turrets = new Map<number, SimTurret>();
@@ -360,6 +404,10 @@ export class ArenaSim {
   constructor(rng: () => number = Math.random, rules: Partial<MatchRules> = {}) {
     this.rng = rng;
     this.rules = { ...BASE_RULES, ...rules };
+    this.map = mapById(this.rules.mapId);
+    this.rules.mapId = this.map.id;
+    this.walk = mapWalkSolids(this.map);
+    this.sight = mapSightSolids(this.map);
     this.nextBotPerk = wrapPerk(Math.floor(this.rng() * PERK_COUNT));
     this.nextBotWeapon = Math.floor(this.rng() * WEAPON_COUNT) % WEAPON_COUNT;
     this.nextBotSkill = Math.floor(this.rng() * SKILL_COUNT) % SKILL_COUNT;
@@ -400,8 +448,10 @@ export class ArenaSim {
     y: number,
     boss = false,
     nodes: NodeRanks = {},
+    bossHpMult = 1,
   ): SimPlayer {
     const bonus = skillBonusesFor(nodes);
+    const mult = boss ? Math.max(0.1, bossHpMult) : 1;
     return {
       id,
       name,
@@ -416,6 +466,18 @@ export class ArenaSim {
       powerIn: 0,
       rapidIn: 0,
       swiftIn: 0,
+      hasteIn: 0,
+      vampIn: 0,
+      bouncyIn: 0,
+      twinIn: 0,
+      heavyIn: 0,
+      goldIn: 0,
+      goldBuff: null,
+      specialIn: 0,
+      bossMove: null,
+      bossHpMult: mult,
+      iceVx: 0,
+      iceVy: 0,
       nodes,
       bonus,
       x,
@@ -423,7 +485,7 @@ export class ArenaSim {
       aim: 0,
       vx: 0,
       vy: 0,
-      hp: maxHpForPlayer(perk, boss) + bonus.hp,
+      hp: Math.round(maxHpForPlayer(perk, boss) * mult) + bonus.hp,
       score: 0,
       damageDealt: 0,
       alive: true,
@@ -508,8 +570,12 @@ export class ArenaSim {
     const weapon = fixed ?? wrapWeapon(this.nextBotWeapon + this.botWeaponsUsed++);
     const skill = wrapSkill(this.nextBotSkill + this.botSkillsUsed++);
     const spawn = this.pickSpawn();
-    const p = this.makePlayer(id, name, skin, perk, weapon, skill, true, botNum, spawn.x, spawn.y, boss);
+    const p = this.makePlayer(id, name, skin, perk, weapon, skill, true, botNum, spawn.x, spawn.y, boss, {}, boss ? this.rules.bossHpMult : 1);
     p.aim = this.rng() * TAU;
+    if (boss) {
+      p.bossMove = this.rules.bossMove;
+      p.specialIn = 3500;
+    }
     this.players.set(id, p);
     return p;
   }
@@ -520,7 +586,7 @@ export class ArenaSim {
     if (want === null) return;
     if (this.rules.bossWeapon !== null) {
       const boss = this.addBot({ boss: true, weapon: this.rules.bossWeapon });
-      if (boss) boss.name = "Captain Crag";
+      if (boss) boss.name = this.rules.bossName || "Captain Crag";
     }
     const ordinary = Math.max(0, want - (this.rules.bossWeapon !== null ? 1 : 0));
     let guard = 0;
@@ -569,7 +635,7 @@ export class ArenaSim {
 
   private pickSpawn(): { x: number; y: number } {
     // Prefer a spawn point that is far from every living player.
-    const scored = SPAWNS.map((s) => {
+    const scored = this.map.spawns.map((s) => {
       let minD = Infinity;
       for (const p of this.players.values()) {
         if (!p.alive) continue;
@@ -583,7 +649,56 @@ export class ArenaSim {
 
   /** Max HP for a fighter: perk, boss multiplier and the Thick Skin node. */
   private maxHp(p: SimPlayer): number {
-    return maxHpForPlayer(p.perk, p.boss) + p.bonus.hp;
+    return Math.round(maxHpForPlayer(p.perk, p.boss) * (p.boss ? p.bossHpMult : 1)) + p.bonus.hp;
+  }
+
+  /** Clear every pickup buff timer on a fighter. */
+  private clearBuffs(p: SimPlayer): void {
+    p.powerIn = 0;
+    p.rapidIn = 0;
+    p.swiftIn = 0;
+    p.hasteIn = 0;
+    p.vampIn = 0;
+    p.bouncyIn = 0;
+    p.twinIn = 0;
+    p.heavyIn = 0;
+    p.goldIn = 0;
+    p.goldBuff = null;
+  }
+
+  private isGold(p: SimPlayer, buff: BuffKey): boolean {
+    return p.goldIn > 0 && p.goldBuff === buff;
+  }
+
+  /** Damage multiplier from Power Up (or a strong golden Power Up). */
+  private powerMult(p: SimPlayer): number {
+    if (p.powerIn <= 0) return 1;
+    return 1 + ((this.isGold(p, "power") ? POWER_STRONG : POWER_MULT) - 1) * p.bonus.pickup;
+  }
+
+  /** Cooldown multiplier from Rapid Fire (or a strong golden Rapid Fire). */
+  private rapidCdMult(p: SimPlayer): number {
+    if (p.rapidIn <= 0) return 1;
+    return 1 - (1 - (this.isGold(p, "rapid") ? RAPID_STRONG : RAPID_MULT)) * p.bonus.pickup;
+  }
+
+  /** Movement multiplier from Swift Feet and Haste Burst (golden versions are stronger). */
+  private speedBuffMult(p: SimPlayer): number {
+    const k = p.bonus.pickup;
+    let m = 1;
+    if (p.swiftIn > 0) m *= 1 + ((this.isGold(p, "swift") ? SWIFT_STRONG : SWIFT_MULT) - 1) * k;
+    if (p.hasteIn > 0) m *= 1 + ((this.isGold(p, "haste") ? HASTE_STRONG : HASTE_MULT) - 1) * k;
+    return m;
+  }
+
+  /** True when the point is on an ice patch of the active map. */
+  private onIce(x: number, y: number): boolean {
+    for (const c of this.map.ice) {
+      const dx = x - c.x;
+      const dy = y - c.y;
+      if (dx * dx + dy * dy <= c.r * c.r) return true;
+    }
+    return false;
   }
 
   ranking(): RankingRow[] {
@@ -612,9 +727,10 @@ export class ArenaSim {
     p.hp = this.maxHp(p);
     p.livesLeft = this.initialLives(p.bot);
     p.eliminated = false;
-    p.powerIn = 0;
-    p.rapidIn = 0;
-    p.swiftIn = 0;
+    this.clearBuffs(p);
+    p.iceVx = 0;
+    p.iceVy = 0;
+    if (p.bossMove) p.specialIn = 3500;
     p.score = 0;
     p.damageDealt = 0;
     p.alive = true;
@@ -651,9 +767,10 @@ export class ArenaSim {
     this.projectiles.clear();
     this.turrets.clear();
     this.pickups.clear();
-    this.nextItemAt = this.time + ITEM_FIRST_MS;
-    this.nextHealthAt = this.time + HEALTH_FIRST_MS;
-    const spawns = [...SPAWNS].sort(() => this.rng() - 0.5);
+    const rateF = SPAWN_RATE_FACTOR[this.rules.spawnRate] ?? 1;
+    this.nextItemAt = this.time + ITEM_FIRST_MS * rateF;
+    this.nextHealthAt = this.time + HEALTH_FIRST_MS * rateF;
+    const spawns = [...this.map.spawns].sort(() => this.rng() - 0.5);
     let i = 0;
     for (const p of this.players.values()) {
       const s = spawns[i++ % spawns.length];
@@ -830,6 +947,15 @@ export class ArenaSim {
     if (p.powerIn > 0) p.powerIn = Math.max(0, p.powerIn - dt);
     if (p.rapidIn > 0) p.rapidIn = Math.max(0, p.rapidIn - dt);
     if (p.swiftIn > 0) p.swiftIn = Math.max(0, p.swiftIn - dt);
+    if (p.hasteIn > 0) p.hasteIn = Math.max(0, p.hasteIn - dt);
+    if (p.vampIn > 0) p.vampIn = Math.max(0, p.vampIn - dt);
+    if (p.bouncyIn > 0) p.bouncyIn = Math.max(0, p.bouncyIn - dt);
+    if (p.twinIn > 0) p.twinIn = Math.max(0, p.twinIn - dt);
+    if (p.heavyIn > 0) p.heavyIn = Math.max(0, p.heavyIn - dt);
+    if (p.goldIn > 0) {
+      p.goldIn = Math.max(0, p.goldIn - dt);
+      if (p.goldIn <= 0) p.goldBuff = null;
+    }
     if (p.slowIn > 0) p.slowIn = Math.max(0, p.slowIn - dt);
     if (p.stunIn > 0) {
       p.stunIn = Math.max(0, p.stunIn - dt);
@@ -907,9 +1033,11 @@ export class ArenaSim {
     if (p.dashIn > 0) {
       const step = Math.min(dt, p.dashIn);
       p.dashIn = Math.max(0, p.dashIn - dt);
-      const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (p.dashVx * step) / 1000, (p.dashVy * step) / 1000);
+      const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (p.dashVx * step) / 1000, (p.dashVy * step) / 1000, this.walk);
       p.x = pos.x;
       p.y = pos.y;
+      p.iceVx = 0;
+      p.iceVy = 0;
     } else if (!stunned) {
       const speed =
         PLAYER_SPEED *
@@ -917,8 +1045,22 @@ export class ArenaSim {
         p.bonus.speed *
         (p.drawing && isCharge(def) ? DRAW_SLOW : 1) *
         (frozen ? 0.55 : 1) *
-        (p.swiftIn > 0 ? 1 + (SWIFT_MULT - 1) * p.bonus.pickup : 1);
-      const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (mx * speed * dt) / 1000, (my * speed * dt) / 1000);
+        this.speedBuffMult(p);
+      const wx = mx * speed;
+      const wy = my * speed;
+      const onIce = this.onIce(p.x, p.y);
+      if (onIce) {
+        // Ice: blend the walk velocity slowly so the player slides to a stop.
+        const k = 1 - Math.exp(-dt / 280);
+        p.iceVx += (wx - p.iceVx) * k;
+        p.iceVy += (wy - p.iceVy) * k;
+      } else {
+        p.iceVx = 0;
+        p.iceVy = 0;
+      }
+      const vx = onIce ? p.iceVx : wx;
+      const vy = onIce ? p.iceVy : wy;
+      const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (vx * dt) / 1000, (vy * dt) / 1000, this.walk);
       p.x = pos.x;
       p.y = pos.y;
     }
@@ -935,9 +1077,10 @@ export class ArenaSim {
     p.vy = 0;
     p.alive = true;
     p.hp = this.maxHp(p);
-    p.powerIn = 0;
-    p.rapidIn = 0;
-    p.swiftIn = 0;
+    this.clearBuffs(p);
+    p.iceVx = 0;
+    p.iceVy = 0;
+    if (p.bossMove) p.specialIn = 3500;
     p.charge = 0;
     p.drawing = false;
     p.cooldown = 0;
@@ -1012,12 +1155,18 @@ export class ArenaSim {
           dx /= d;
           dy /= d;
         }
-        const pos = moveCircle(victim.x, victim.y, PLAYER_RADIUS, dx * opts.knockback, dy * opts.knockback);
+        // Heavy Tip makes your hits knock foes back further.
+        const heavyMult = attacker && !self && attacker.heavyIn > 0 ? 1 + ((this.isGold(attacker, "heavy") ? HEAVY_STRONG : HEAVY_MULT) - 1) * attacker.bonus.pickup : 1;
+        const kb = opts.knockback * heavyMult;
+        const pos = moveCircle(victim.x, victim.y, PLAYER_RADIUS, dx * kb, dy * kb, this.walk);
         victim.x = pos.x;
         victim.y = pos.y;
       }
-      if (attacker && !self && opts.lifesteal && opts.lifesteal > 0) {
-        attacker.hp = Math.min(this.maxHp(attacker), attacker.hp + dmg * opts.lifesteal);
+      // Weapon lifesteal plus the Vampiric Tip buff.
+      const vamp = attacker && !self && attacker.vampIn > 0 ? (this.isGold(attacker, "vamp") ? VAMP_STRONG : VAMP_SHARE) * attacker.bonus.pickup : 0;
+      const steal = (opts.lifesteal ?? 0) + vamp;
+      if (attacker && !self && steal > 0) {
+        attacker.hp = Math.min(this.maxHp(attacker), attacker.hp + dmg * steal);
       }
     }
 
@@ -1046,9 +1195,9 @@ export class ArenaSim {
           victim.livesLeft = 0;
           victim.eliminated = true;
           victim.respawnIn = 0;
-          victim.powerIn = 0;
-          victim.rapidIn = 0;
-          victim.swiftIn = 0;
+          this.clearBuffs(victim);
+          victim.iceVx = 0;
+          victim.iceVy = 0;
         }
       }
     }
@@ -1159,27 +1308,22 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const c = clamp(charge, 0, 1);
     const charged = isCharge(def);
-    const power = (p.powerIn > 0 ? 1 + (POWER_MULT - 1) * p.bonus.pickup : 1) * p.bonus.damage;
+    const power = this.powerMult(p) * p.bonus.damage;
     const dmg = (charged ? lerp(def.minDamage, def.damage, c) : def.damage) * power;
     const speed = def.speed * (charged ? lerp(0.62, 1, c) : 1);
     const range = def.range * (charged ? lerp(0.55, 1, c) : 1) * (charged ? perkOf(p.perk).range : 1);
     const pellets = Math.max(1, Math.floor(def.pellets));
     const hitRadius = hitRadiusFor(p.perk) + (def.radius - ARROW_RADIUS);
     const life = def.fuseMs > 0 ? def.fuseMs : def.returnToOwner ? (range / speed) * 1000 * 2.3 : (range / speed) * 1000;
+    // Bouncy Shot adds bounces to walls (the golden version adds two).
+    const bounce = def.bounce + (p.bouncyIn > 0 ? (this.isGold(p, "bouncy") ? BOUNCY_STRONG : 1) : 0);
 
-    for (let i = 0; i < pellets; i++) {
-      let off: number;
-      if (pellets > 1) {
-        off = ((i + 0.5) / pellets - 0.5) * def.spread + (this.rng() - 0.5) * (def.spread / pellets) * 0.6;
-      } else {
-        off = (this.rng() - 0.5) * def.spread;
-      }
-      const ang = p.aim + off;
+    const fireAt = (ang: number): void => {
       const ux = Math.cos(ang);
       const uy = Math.sin(ang);
       let sx = p.x + ux * (PLAYER_RADIUS + 12);
       let sy = p.y + uy * (PLAYER_RADIUS + 12);
-      if (pointBlocked(sx, sy, def.radius * 0.5)) {
+      if (pointBlocked(sx, sy, def.radius * 0.5, this.sight)) {
         sx = p.x;
         sy = p.y;
       }
@@ -1200,7 +1344,7 @@ export class ArenaSim {
         life,
         charge: c,
         pierce: def.pierce,
-        bounce: def.bounce,
+        bounce,
         explodeRadius: def.explodeRadius,
         splashDamage: def.splashDamage,
         selfDamageCap: def.selfDamageCap,
@@ -1218,8 +1362,21 @@ export class ArenaSim {
         returnTo: def.returnToOwner,
         childCount: def.childCount,
       });
+    };
+
+    // Twin Shot fires one more arrow, fanned out beside the normal shot.
+    const twin = p.twinIn > 0;
+    for (let i = 0; i < pellets; i++) {
+      let off: number;
+      if (pellets > 1) {
+        off = ((i + 0.5) / pellets - 0.5) * def.spread + (this.rng() - 0.5) * (def.spread / pellets) * 0.6;
+      } else {
+        off = (this.rng() - 0.5) * def.spread;
+      }
+      fireAt(p.aim + off - (twin ? TWIN_FAN / 2 : 0));
     }
-    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? 1 - (1 - RAPID_MULT) * p.bonus.pickup : 1) * p.bonus.cooldown;
+    if (twin) fireAt(p.aim + TWIN_FAN / 2);
+    p.cooldown = def.cooldownMs * this.rapidCdMult(p) * p.bonus.cooldown;
     this.events.push({
       type: "shot",
       owner: p.id,
@@ -1239,8 +1396,8 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const arc = def.meleeArc;
     const range = def.meleeRange;
-    const power = (p.powerIn > 0 ? 1 + (POWER_MULT - 1) * p.bonus.pickup : 1) * p.bonus.damage * p.bonus.heavy;
-    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? 1 - (1 - RAPID_MULT) * p.bonus.pickup : 1) * p.bonus.cooldown;
+    const power = this.powerMult(p) * p.bonus.damage * p.bonus.heavy;
+    p.cooldown = def.cooldownMs * this.rapidCdMult(p) * p.bonus.cooldown;
     this.events.push({
       type: "swing",
       owner: p.id,
@@ -1263,7 +1420,7 @@ export class ArenaSim {
       // Close targets count as in front even if they stand a little to the side.
       const grace = d > 1 ? Math.min(1.2, Math.asin(Math.min(1, (PLAYER_RADIUS * 0.8) / d))) : Math.PI;
       if (da > arc / 2 + grace) continue;
-      if (!hasLineOfSight(p.x, p.y, v.x, v.y)) continue;
+      if (!hasLineOfSight(p.x, p.y, v.x, v.y, this.sight)) continue;
       this.dealDamage(v, p.id, def.damage * power, {
         fromX: p.x,
         fromY: p.y,
@@ -1300,7 +1457,7 @@ export class ArenaSim {
       for (const v of this.players.values()) {
         if (v.id === t.owner || !v.alive || !v.connected || v.protectIn > 0) continue;
         const d = Math.hypot(v.x - t.x, v.y - t.y);
-        if (d < best && hasLineOfSight(t.x, t.y, v.x, v.y)) {
+        if (d < best && hasLineOfSight(t.x, t.y, v.x, v.y, this.sight)) {
           best = d;
           target = v;
         }
@@ -1650,19 +1807,27 @@ export class ArenaSim {
         }
 
         // ---- walls and rocks
-        const wall = raycastStatic(x0, y0, x1, y1, pr.size * 0.35);
+        const wall = raycastStatic(x0, y0, x1, y1, pr.size * 0.35, this.sight);
         if (wall) {
           if (pr.bounce > 0) {
             pr.bounce--;
             const probe = 6;
-            if (pointBlocked(x0 + Math.sign(pr.vx) * probe, y0, pr.size * 0.35)) pr.vx = -pr.vx * 0.82;
-            if (pointBlocked(x0, y0 + Math.sign(pr.vy) * probe, pr.size * 0.35)) pr.vy = -pr.vy * 0.82;
-            if (!pointBlocked(x0 + Math.sign(pr.vx) * probe, y0 + Math.sign(pr.vy) * probe, pr.size * 0.35)) {
-              // Corner case: flip the other axis if the normal probe found nothing.
+            // Step back to the hit point, then flip the velocity component that points into the wall.
+            pr.x = wall.x;
+            pr.y = wall.y;
+            const bx = pointBlocked(wall.x + Math.sign(pr.vx) * probe, wall.y, pr.size * 0.35 + 2, this.sight);
+            const by = pointBlocked(wall.x, wall.y + Math.sign(pr.vy) * probe, pr.size * 0.35 + 2, this.sight);
+            if (bx) pr.vx = -pr.vx * 0.82;
+            if (by) pr.vy = -pr.vy * 0.82;
+            if (!bx && !by) {
+              // Corner case: no side probe found the wall, so flip both.
               pr.vx = -pr.vx * 0.82;
               pr.vy = -pr.vy * 0.82;
             }
             pr.angle = Math.atan2(pr.vy, pr.vx);
+            // Nudge the shot 2 px off the wall along its new heading so it cannot hit the same wall again.
+            pr.x = wall.x + Math.cos(pr.angle) * 2;
+            pr.y = wall.y + Math.sin(pr.angle) * 2;
             continue;
           }
           pr.x = wall.x;
@@ -1805,7 +1970,7 @@ export class ArenaSim {
       case "turret": {
         let tx = p.x + Math.cos(p.aim) * 46;
         let ty = p.y + Math.sin(p.aim) * 46;
-        const pos = resolveCircle(tx, ty, 16);
+        const pos = resolveCircle(tx, ty, 16, this.walk);
         tx = pos.x;
         ty = pos.y;
         // Keep rival sentries from stacking on top of each other.
@@ -1814,7 +1979,7 @@ export class ArenaSim {
             const dx = tx - t.x || 1;
             const dy = ty - t.y || 0;
             const d = Math.hypot(dx, dy) || 1;
-            const moved = resolveCircle(t.x + (dx / d) * 34, t.y + (dy / d) * 34, 16);
+            const moved = resolveCircle(t.x + (dx / d) * 34, t.y + (dy / d) * 34, 16, this.walk);
             tx = moved.x;
             ty = moved.y;
           }
@@ -1847,14 +2012,14 @@ export class ArenaSim {
     for (let i = 0; i < 40; i++) {
       const x = 80 + this.rng() * (WORLD_W - 160);
       const y = 80 + this.rng() * (WORLD_H - 160);
-      if (!pointBlocked(x, y, PICKUP_RADIUS + 8)) return { x, y };
+      if (!pointBlocked(x, y, PICKUP_RADIUS + 8, this.walk)) return { x, y };
     }
     return { x: WORLD_W / 2, y: WORLD_H / 2 };
   }
 
   private spawnPickup(kind: "item" | "health"): SimPickup {
     const spot = this.randomPickupSpot();
-    const buff: BuffKey = kind === "health" ? "power" : BUFFS[Math.floor(this.rng() * BUFFS.length) % BUFFS.length];
+    const buff: BuffKey = kind === "health" ? "power" : pickItemBuff(this.rng);
     const pk: SimPickup = { id: this.nextPickupId++, kind, buff, x: spot.x, y: spot.y, ttl: PICKUP_TTL_MS };
     this.pickups.set(pk.id, pk);
     return pk;
@@ -1863,13 +2028,13 @@ export class ArenaSim {
   /** Drop power-ups and health on a timer when the rules allow it, and let fighters pick them up. */
   private updatePickups(dt: number): void {
     if (this.phase !== "playing") return;
-    if (this.rules.spawnItems && this.time >= this.nextItemAt) {
+    if (this.rules.spawnRate !== "off" && this.rules.spawnItems && this.time >= this.nextItemAt) {
       this.nextItemAt = this.time + ITEM_EVERY_MS;
       let items = 0;
       for (const pk of this.pickups.values()) if (pk.kind === "item") items++;
       if (items < MAX_PICKUPS) this.spawnPickup("item");
     }
-    if (this.rules.spawnHealth && this.time >= this.nextHealthAt) {
+    if (this.rules.spawnRate !== "off" && this.rules.spawnHealth && this.time >= this.nextHealthAt) {
       this.nextHealthAt = this.time + HEALTH_EVERY_MS;
       let health = 0;
       for (const pk of this.pickups.values()) if (pk.kind === "health") health++;
@@ -1885,10 +2050,54 @@ export class ArenaSim {
         if (!p.alive || !p.connected || p.eliminated) continue;
         if (Math.hypot(p.x - pk.x, p.y - pk.y) > PLAYER_RADIUS + PICKUP_RADIUS + 4) continue;
         const buffMs = BUFF_MS * p.bonus.buffMs;
+        const k = p.bonus.pickup;
+        const bm = p.bonus.buffMs;
+        let gold: BuffKey | undefined;
         if (pk.kind === "health") {
           const full = this.maxHp(p);
           if (p.hp >= full - 0.5) continue;
-          p.hp = Math.min(full, p.hp + HEAL_AMOUNT * p.bonus.pickup);
+          p.hp = Math.min(full, p.hp + HEAL_AMOUNT * k);
+        } else if (pk.buff === "golden") {
+          // Golden Orb: one random strong buff at once.
+          const gb = pickGoldBuff(this.rng);
+          gold = gb;
+          const gt = GOLD_MS * bm;
+          p.goldBuff = gb;
+          p.goldIn = gt;
+          switch (gb) {
+            case "power":
+              p.powerIn = Math.max(p.powerIn, gt);
+              break;
+            case "rapid":
+              p.rapidIn = Math.max(p.rapidIn, gt);
+              break;
+            case "swift":
+              p.swiftIn = Math.max(p.swiftIn, gt);
+              break;
+            case "guard":
+              p.shieldHp = Math.max(p.shieldHp, GUARD_STRONG * k);
+              p.shieldIn = Math.max(p.shieldIn, gt);
+              break;
+            case "shield":
+              p.shieldHp = Math.max(p.shieldHp, SHIELD_STRONG * k);
+              p.shieldIn = Math.max(p.shieldIn, gt);
+              break;
+            case "haste":
+              p.hasteIn = Math.max(p.hasteIn, gt);
+              break;
+            case "vamp":
+              p.vampIn = Math.max(p.vampIn, gt);
+              break;
+            case "bouncy":
+              p.bouncyIn = Math.max(p.bouncyIn, gt);
+              break;
+            case "twin":
+              p.twinIn = Math.max(p.twinIn, gt);
+              break;
+            case "heavy":
+              p.heavyIn = Math.max(p.heavyIn, gt);
+              break;
+          }
         } else {
           switch (pk.buff) {
             case "power":
@@ -1901,13 +2110,32 @@ export class ArenaSim {
               p.swiftIn = buffMs;
               break;
             case "guard":
-              p.shieldHp = Math.max(p.shieldHp, GUARD_SHIELD * p.bonus.pickup);
-              p.shieldIn = Math.max(p.shieldIn, GUARD_MS * p.bonus.buffMs);
+              p.shieldHp = Math.max(p.shieldHp, GUARD_SHIELD * k);
+              p.shieldIn = Math.max(p.shieldIn, GUARD_MS * bm);
+              break;
+            case "shield":
+              p.shieldHp = Math.max(p.shieldHp, SHIELD_CHARGE * k);
+              p.shieldIn = Math.max(p.shieldIn, SHIELD_MS * bm);
+              break;
+            case "haste":
+              p.hasteIn = HASTE_MS * bm;
+              break;
+            case "vamp":
+              p.vampIn = VAMP_MS * bm;
+              break;
+            case "bouncy":
+              p.bouncyIn = BOUNCY_MS * bm;
+              break;
+            case "twin":
+              p.twinIn = TWIN_MS * bm;
+              break;
+            case "heavy":
+              p.heavyIn = HEAVY_MS * bm;
               break;
           }
         }
         this.pickups.delete(pk.id);
-        this.events.push({ type: "pickup", player: p.id, pickup: pk.id, kind: pk.kind, buff: pk.buff, x: pk.x, y: pk.y });
+        this.events.push({ type: "pickup", player: p.id, pickup: pk.id, kind: pk.kind, buff: pk.buff, ...(gold ? { gold } : {}), x: pk.x, y: pk.y });
         break;
       }
     }
@@ -1915,12 +2143,67 @@ export class ArenaSim {
 
   // -------------------------------------------------------------------- bots
 
+  /** Baron Bumbershoot's special move: a ring of bouncing balls. */
+  private bossBounce(bot: SimPlayer): void {
+    const weapon = wrapWeapon("bouncyball");
+    const def = weaponOf(weapon);
+    const shots = 10;
+    for (let i = 0; i < shots; i++) {
+      const ang = bot.aim + (i * TAU) / shots;
+      this.spawnProjectile({
+        owner: bot.id,
+        skin: bot.skin,
+        weapon,
+        kind: def.kind,
+        color: def.color,
+        x: bot.x + Math.cos(ang) * (PLAYER_RADIUS + 10),
+        y: bot.y + Math.sin(ang) * (PLAYER_RADIUS + 10),
+        angle: ang,
+        speed: def.speed * 0.62,
+        damage: def.damage * 0.6,
+        hitRadius: hitRadiusFor(bot.perk) + (def.radius - ARROW_RADIUS),
+        size: def.radius,
+        life: 2600,
+        charge: 0.4,
+        pierce: 0,
+        bounce: 2,
+        explodeRadius: 0,
+        splashDamage: 0,
+        selfDamageCap: 0,
+        knockback: def.knockback,
+        lifesteal: 0,
+        stunMs: 0,
+        freezeMs: 0,
+        burnDps: 0,
+        burnMs: 0,
+        chain: 0,
+        chainRange: 0,
+        gravity: 0,
+        fuseMs: 0,
+        sticky: false,
+        returnTo: false,
+        childCount: 0,
+      });
+    }
+    this.events.push({ type: "bossMove", id: bot.id, x: bot.x, y: bot.y });
+    this.events.push({ type: "shot", owner: bot.id, x: bot.x, y: bot.y, angle: bot.aim, charge: 0.5, skin: bot.skin, weapon, kind: def.kind, color: def.color, turret: false });
+  }
+
   private updateBot(bot: SimPlayer, dt: number): void {
     const b = bot.botState;
     if (!b || !bot.alive || this.phase !== "playing") {
       if (b) b.charging = false;
       bot.input = emptyInput(bot.input.skillSeq);
       return;
+    }
+
+    // ---- boss special move on a timer
+    if (bot.bossMove === "bounce") {
+      bot.specialIn -= dt;
+      if (bot.specialIn <= 0) {
+        bot.specialIn = 6000;
+        this.bossBounce(bot);
+      }
     }
 
     const def = weaponOf(bot.weapon);
@@ -1998,7 +2281,7 @@ export class ArenaSim {
           want = !!target && Math.hypot(target.x - bot.x, target.y - bot.y) < (melee ? 210 : 300) && (bot.hp < maxHp * 0.6 || this.rng() < 0.02);
           break;
         case "turret":
-          want = !!target && Math.hypot(target.x - bot.x, target.y - bot.y) < 560 && hasLineOfSight(bot.x, bot.y, target.x, target.y);
+          want = !!target && Math.hypot(target.x - bot.x, target.y - bot.y) < 560 && hasLineOfSight(bot.x, bot.y, target.x, target.y, this.sight);
           break;
       }
       if (want && (diff.skill >= 1 || this.rng() < diff.skill)) bot.input.skillSeq += 1;
@@ -2017,7 +2300,7 @@ export class ArenaSim {
       dist = Math.hypot(dx, dy) || 1;
       const nx = dx / dist;
       const ny = dy / dist;
-      los = hasLineOfSight(bot.x, bot.y, target.x, target.y);
+      los = hasLineOfSight(bot.x, bot.y, target.x, target.y, this.sight);
 
       if (b.strafeIn <= 0) {
         b.strafeIn = 800 + this.rng() * 1300;
@@ -2064,10 +2347,10 @@ export class ArenaSim {
     } else {
       // Wander to a random open point.
       const wd = Math.hypot(b.wanderX - bot.x, b.wanderY - bot.y);
-      if (wd < 48 || (b.wanderX === 0 && b.wanderY === 0) || pointBlocked(b.wanderX, b.wanderY, PLAYER_RADIUS + 6)) {
+      if (wd < 48 || (b.wanderX === 0 && b.wanderY === 0) || pointBlocked(b.wanderX, b.wanderY, PLAYER_RADIUS + 6, this.walk)) {
         for (let i = 0; i < 12; i++) {
           const p = { x: 90 + this.rng() * 1420, y: 90 + this.rng() * 1020 };
-          if (!pointBlocked(p.x, p.y, PLAYER_RADIUS + 10)) {
+          if (!pointBlocked(p.x, p.y, PLAYER_RADIUS + 10, this.walk)) {
             b.wanderX = p.x;
             b.wanderY = p.y;
             break;

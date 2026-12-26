@@ -2,7 +2,7 @@
 
 A bright, cheerful multiplayer bow-and-arrow arena game for the browser. Draw the bow. Aim true. Let it fly!
 
-Open the page, pick a mode, type a name, pick an archer, a weapon, a skill and a perk, and play. There are **four modes** (Story, Online, PvE and Custom), **44 weapons in 10 classes**, **5 active skills** and **6 perks**. Bots fill the arena, and they carry their own weapons, skills and perks too. Power-up items and health pick-ups drop on the map when the rules allow. No login, no install.
+Open the page, pick a mode, type a name, pick an archer, a weapon, a skill and a perk, and play. There are **four modes** (Story, Online, PvE and Custom), **5 maps**, **44 weapons in 10 classes**, **5 active skills**, **6 perks** and **12 pick-ups** (11 power-up buffs plus health). Bots fill the arena, and they carry their own weapons, skills and perks too. Power-up items and health pick-ups drop on the map when the rules allow. No login, no install.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena)
 
@@ -49,13 +49,29 @@ All screenshots come from the running game in a browser.
 | --- | --- | --- |
 | ![Phone title screen](docs/screenshots/p1-picker-phone-top.webp) | ![Phone weapon picker in portrait](docs/screenshots/p1-picker-phone.webp) | ![Phone HUD with skill button and touch hint](docs/screenshots/p1-play-phone-hint.webp) |
 
+### Maps and power-ups (piece 4)
+
+| Map picker on desktop | Sunny Island | Lagoon Lanes |
+| --- | --- | --- |
+| ![Custom setup with the six map cards](docs/screenshots/p4-setup-desktop.webp) | ![Sunny Island with the map name on the HUD](docs/screenshots/p4-map-island.webp) | ![Lagoon Lanes with water channels and wooden bridges](docs/screenshots/p4-map-lagoon.webp) |
+
+| Ruined Courtyard | Frostbite Ridge | Tower Spire |
+| --- | --- | --- |
+| ![Ruined Courtyard with tight stone walls](docs/screenshots/p4-map-ruins.webp) | ![Frostbite Ridge with Pale snow and ice patches](docs/screenshots/p4-map-frost.webp) | ![Tower Spire with the central pit, ramps and tower platform](docs/screenshots/p4-map-spire.webp) |
+
+| Random map picked on the loading line | Power-ups in play | Phone: story with stage 6 next |
+| --- | --- | --- |
+| ![Loading line showing the random map pick](docs/screenshots/p4-online-random.webp) | ![Toast for a picked power-up and the HUD rules line with the map name](docs/screenshots/p4-pickups-desktop.webp) | ![Phone story list with stages 1 to 5 cleared and stage 6 next](docs/screenshots/p4-phone-story.webp) |
+
+![Phone loading line naming the random map picked by the server](docs/screenshots/p4-phone-random-loading.webp)
+
 ## Game modes (piece 2)
 
 After the title logo you pick a mode from four cards. Each card has a one-line description; the grid is 4 across on desktop and 2 x 2 in portrait on a phone. Every mode then opens a setup screen with a **‹ Modes** back button, your name, the mode options and the full weapon / skill / perk pickers.
 
 | Mode | What it is |
 | --- | --- |
-| **Story** | Play alone through 5 stages in order. Each stage has a name, an intro line and a clear goal. |
+| **Story** | Play alone through 8 stages in order. Each stage has a name, an intro line and a clear goal. |
 | **Online** | The public arena: 2 minute rounds, infinite lives, items and health on, bots fill empty seats, other players can join. |
 | **PvE** | Play alone against bots. Pick the bot count (1 to 6) and the difficulty (Easy, Normal or Hard). 2 minute match, infinite lives, items and health on. |
 | **Custom** | Play a match with your own rules (below). |
@@ -68,12 +84,13 @@ After the title logo you pick a mode from four cards. Each card has a one-line d
 | --- | --- | --- |
 | **Match time** | Slider from Infinite to 1 hour (whole minutes, 0 to 60). Shown in words, for example "Infinite time" or "45 minutes". | ∞ on the clock for infinite time, otherwise the timer counts down. Time up ends the match: top score wins. |
 | **Lives** | Infinite lives, or stock lives from 1 to 10 (shared by you and the bots). Shown as "3 lives" or "∞ lives". | Stock lives show as hearts in the vitals bar. A knockout costs one life; at zero the fighter is out, stays down and spectates ("Out of lives - spectating") until the match ends. With stock lives the match also ends when one fighter is left standing. |
-| **Power-up items** | On / off toggle. | When on, a random buff orb drops on open ground every 9 s (first at 4 s, up to 3 on the map, each fades after 14 s): Power Up (+35% damage), Rapid Fire (40% shorter cooldown), Swift Feet (+30% speed) or Guard Bubble (40 point shield), each for 8 s. |
+| **Pick-up timer** | Off, Slow, Normal or Fast (piece 4). | Off turns all spawns off (both toggles lock off). Slow x1.6, Normal x1, Fast x0.6 on both timers below. |
+| **Power-up items** | On / off toggle. | When on, a random buff orb drops on open ground every 9 s (first at 4 s, up to 3 on the map, each fades after 14 s). 11 buffs plus health = 12 pick-ups (piece 4): Power Up (+35% damage), Rapid Fire (40% shorter cooldown), Swift Feet (+30% speed), Guard Bubble (40 point shield) for 8 s; Shield Charge (instant 55 point bubble, 6 s), Haste Burst (+55% speed, 3.5 s), Vampiric Tip (heal 25% of damage dealt, 10 s), Bouncy Shot (arrows bounce off walls one more time, 10 s), Twin Shot (two arrows per shot, 10 s), Heavy Tip (60% more knockback, 10 s); and the rare Golden Orb (weight 0.14 against 1) that gives one random strong buff for 12 s (for example 70% more damage, or 42% shorter cooldown). |
 | **Health pick-ups** | On / off toggle. | When on, a health pack drops every 11 s (first at 5 s): heals 35 HP. It stays on the ground at full HP. |
 | **Bots** | Slider from 0 to 6 bots. | Fixed bot count; the server adds exactly that many bots. |
 | **Bot difficulty** | Easy, Normal or Hard. | Hard bots aim tighter, think faster and dry-fire less; Easy bots are loose. |
 
-Pick-ups are drawn on the map with a coloured orb and a label (POWER UP, RAPID FIRE, SWIFT FEET, GUARD BUBBLE, HEALTH), they pulse, sparkle and play a spawn ding when they drop and a pickup sound when collected, with a toast that names the buff. With a toggle off, nothing of that kind ever drops. The live rules line under the HUD clock shows every rule in words (for example "Infinite time · 3 lives · items on · health off · 2 bots · Hard bots").
+Pick-ups are drawn on the map with a coloured orb, a matching icon and a label (POWER UP, RAPID FIRE, SWIFT FEET, GUARD BUBBLE, SHIELD CHARGE, HASTE BURST, VAMPIRIC TIP, BOUNCY SHOT, TWIN SHOT, HEAVY TIP, GOLDEN ORB, HEALTH), they pulse, sparkle and play a spawn ding when they drop and a pickup sound when collected, with a short toast that names the buff (a Golden Orb toast also names the strong buff it gave). Buffs refresh their timer instead of stacking. With a toggle off (or the timer set to Off), nothing of that kind ever drops. The live rules line under the HUD clock shows every rule in words plus the map name (for example "Infinite time · 3 lives · items on · health off · spawns fast · 2 bots · Hard bots · Frostbite Ridge"). The **Map** picker on the setup screen shows simple cards with a drawn thumbnail, name and one-line description (Random plus the five maps; Story adds "Stage map"). Online picks a random map unless the first player picks one, and the loading line says which map was picked ("Map: Lagoon Lanes · starting…").
 
 ![Custom match setup on desktop](docs/screenshots/p2-desktop-custom-setup.webp)
 
@@ -81,18 +98,27 @@ Pick-ups are drawn on the map with a coloured orb and a label (POWER UP, RAPID F
 
 ### Story mode
 
-Five stages in order, each one fight against bots:
+Eight stages in order, each one fight against bots. Stages 1 to 5 are the original run; stages 6 to 8 add one stage on each new map:
 
-| # | Stage | Goal | Time | Lives | Bots |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Sunny Shore | Knock out 3 scouts | 90 s | 3 | 3 Easy (pistol, sword, bow) |
-| 2 | Bouncy Meadow | Survive 45 seconds without going down | 45 s | 1 | 3 Normal (boomerang, bouncy ball, chakram) |
-| 3 | Blast Yard | Knock out 5 rivals | 100 s | 3 | 4 Normal (launchers and bombs) |
-| 4 | Storm Tower | Survive 60 seconds against hard bots | 60 s | 2 | 3 Hard (elemental weapons) |
-| 5 | Crown of Crag | Knock out Captain Crag, the boss | 120 s | 3 | 2 Hard side bots + the boss |
+| # | Stage | Map | Goal | Time | Lives | Bots |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Sunny Shore | Sunny Island | Knock out 3 scouts | 90 s | 3 | 3 Easy (pistol, sword, bow) |
+| 2 | Bouncy Meadow | Sunny Island | Survive 45 seconds without going down | 45 s | 1 | 3 Normal (boomerang, bouncy ball, chakram) |
+| 3 | Blast Yard | Ruined Courtyard | Knock out 5 rivals | 100 s | 3 | 4 Normal (launchers and bombs) |
+| 4 | Storm Tower | Tower Spire | Survive 60 seconds against hard bots | 60 s | 2 | 3 Hard (elemental weapons) |
+| 5 | Crown of Crag | Sunny Island | Knock out Captain Crag, the boss | 120 s | 3 | 2 Hard side bots + the boss |
+| 6 | Tidepool Trial | Lagoon Lanes | Knock out 5 raiders | 100 s | 3 | 4 Normal (spear, boomerang, crossbow, twin pistols) |
+| 7 | Frostbite Ridge | Frostbite Ridge | Survive 60 seconds on the ice | 60 s | 2 | 3 Hard (frost wand, frost orb, crossbow, battleaxe) |
+| 8 | Baron Bumbershoot | Tower Spire | Knock out Baron Bumbershoot, the boss | 150 s | 3 | 2 Hard side bots + the boss |
 
-- **Captain Crag** is a boss bot with **300 HP**, a bazooka, one life and a gold crown; his HP bar is drawn above him. When he is down the stage is cleared.
-- Stage cards show the stage number, name, goal and a tag (NEXT, LOCKED, CLEARED). A finished stage stays finished: cleared stage ids are stored in the browser (`localStorage`, key `arrow-arena-story`) and the Story card shows "1 / 5 stages cleared". Only the next stage is open; a cleared stage can be replayed.
+- **Captain Crag** (stage 5) is a boss bot with **300 HP**, a bazooka, one life and a gold crown; his HP bar is drawn above him. When he is down the stage is cleared.
+- **Baron Bumbershoot** (stage 8) is the goofy final boss: **450 HP** (1.5x the normal boss), a bouncy ball, one life, and a special move. Every 6 s he fires **Bounce Barrage**: a ring of 10 bouncing balls, with a red toast and a boom. Knock him out to clear the stage and the run.
+- Stage cards show the stage number, name, goal, the stage map and a tag (NEXT, LOCKED, CLEARED). A finished stage stays finished: cleared stage ids are stored in the browser (`localStorage`, key `arrow-arena-save`) and the Story card shows "N / 8 stages cleared". Only the next stage is open; a cleared stage can be replayed.
+- **Old saves keep working:** a save that cleared stages 1 to 5 (ids `shore`, `meadow`, `yard`, `tower`, `crag`) keeps them all and shows stage 6 as NEXT. The Story setup also has a Map picker: "Stage map" (default, each stage's own map), Random, or any of the five maps.
+
+| Story on a phone: stage 6 next | Phone map picker | Stage 6 on Lagoon Lanes |
+| --- | --- | --- |
+| ![Phone story list with stages 1 to 5 cleared](docs/screenshots/p4-phone-story.webp) | ![Phone map picker in two columns](docs/screenshots/p4-phone-mappicker.webp) | ![Stage 6 running on Lagoon Lanes on a phone](docs/screenshots/p4-phone-stage6.webp) |
 - The win and lose screens show the stage name, the reason, the ranking and the buttons: **NEXT STAGE** and **REPLAY** after a win, **RETRY** after a loss, plus **MENU**. Custom and PvE matches end on a **You win! / Match over** screen with **PLAY AGAIN** and **MENU**.
 
 ![Story stage list on desktop](docs/screenshots/p2-desktop-story-setup.webp)
@@ -284,7 +310,8 @@ No weapon clearly dominates. Each one is tuned to land near the damage of its cl
 - **Generous hit detection:** a shot hits an archer 38 units from the shot's line (20 player radius + 6 shot radius + 12 bonus), 46 with Wide Tip. Shots are simulated on the server, so a hit that lands on your screen lands on the server too.
 - A round lasts **2 minutes** in Online and PvE. In Custom the length is set by the match time slider (Infinite to 1 hour); in Story each stage has its own time. In Online, most knockouts wins the round, then 8 seconds of scoreboard and a new round starts. In PvE and Custom the match ends once and shows the result.
 - **Knockout:** with infinite lives you go down and respawn after 3.5 seconds (2.1 with Second Wind) with 1.6 seconds of protection. With stock lives each knockout costs one life, and a fighter at zero lives is out for the rest of the match.
-- **Pick-ups:** power-up items (35% more damage, 40% shorter cooldown, 30% more speed, or a 40 point shield for 8 s) and health packs (35 HP) drop at random open spots on a timer when the rules allow.
+- **Pick-ups:** 12 pick-ups: 11 power-up buffs (Power Up, Rapid Fire, Swift Feet, Guard Bubble, Shield Charge, Haste Burst, Vampiric Tip, Bouncy Shot, Twin Shot, Heavy Tip and the rare Golden Orb, which gives a random strong buff) and health packs (35 HP) drop at random open spots on a timer when the rules allow. Each buff is timed and refreshes instead of stacking.
+- **Maps:** five maps (Sunny Island, Lagoon Lanes, Ruined Courtyard, Frostbite Ridge, Tower Spire). The server owns the collisions: walls and rocks stop players and shots; water and pits stop walking only; ice patches make players slide; bridges and ramps are free ground.
 - **No attacking while knocked out.** Each weapon has its own cooldown; drawing a charge bow slows you down.
 - Walls and rocks stop shots (some bounce off walls). Bushes are soft cover and just for show.
 - Explosions hurt the shooter too, up to a capped share of the splash damage.
@@ -475,13 +502,14 @@ npm run typecheck
 - `tests/sim.test.ts` (22 tests): shot hits and knockouts, full draw vs. weak draw, cover blocking shots, cooldown, respawn and spawn protection, round timer and round end, ranking, bot fill counts, reconnect grace, bots shooting and moving. Perk tests: perk table sanity, Swift speed, Quick Draw draw speed and full-power shot, Sturdy HP and extra hit, Long Shot range, Second Wind respawn time, Wide Tip hit radius, bots picking a mix of perks, and the 30 round mixed-perk balance test.
 - `tests/weapons.test.ts` (19 tests): weapon table rules (44 weapons, 10 classes, unique keys, valid damage and cooldown), every weapon deals damage in a bot round, and one test for each mechanic: pierce, twin fan, wall bounce, lobbed fuse, sticky, cluster children, splash with capped self-damage, chain lightning, burn damage over time, freeze slow, stun, knockback, lifesteal, boomerang return, melee swing arc and reach. Skill tests: dash (speed, i-frames, cooldown), shield soak, reflect sends a shot back, mend heal, sentry turret shoots, cooldown blocks reuse. Bot loadout test: bots get a rotating mix of weapons, skills and perks and trigger skills.
 - `tests/room.test.ts` (8 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires a shot and the hit/score flow works, a client that leaves is replaced by a bot, the room keeps the weapon, skill and perk a player picked, cleans bad values, and gives bots a mix. New: a client with a gun fires while holding attack, and a skill press triggers on the server and starts the cooldown.
-- `tests/modes.test.ts` (23 tests): custom settings cleaning and clamping, timer words and rules text, custom timer end (win, lose, infinite never ends, online still repeats rounds), stock lives (lose one life and respawn, out at zero and spectate, match ends with one fighter left, killing the last bot wins), spawns off (no pick-ups for 40 s), items on a timer with open spots and a cap of 3, health on a timer only when on, each buff (power, rapid, swift, guard) with its numbers, health heal of 35 and skip at full HP, pick-up expiry, fixed bot count vs. auto-fill, difficulty table and Hard bots out-hitting Easy bots, PvE timer win/lose, and the story flow: five stages, knockout win and time loss, survive win and loss, boss HP/one life/boss win, side bots, no respawn for the boss and a boss-stage time loss.
-- `tests/rooms-modes.test.ts` (6 tests): real Colyseus rooms for each mode: a custom room with infinite time, stock lives, fixed bots and items on drops an item and never health; a joiner with different settings cannot change the rules; a custom room with both spawn toggles off and a 1 minute timer drops nothing for 5.6 s; a PvE room uses the picked bot count and difficulty, spawns on, refuses a second player and clamps 99 bots to 6; story rooms give stage 2 its survive goal and the last stage a 300 HP Captain Crag with 3 lives for the hero; the online room still uses the online rules. New: skill tree nodes are sent at join, cleaned by the server (Thick Skin 2 gives +16 HP; a joining Thick Skin 9 clamps to 3 and an unmet Quick Hands is dropped), and a client that sends a `nodes` message mid-match is dropped without changing anything.
+- `tests/modes.test.ts` (23 tests): custom settings cleaning and clamping, timer words and rules text, custom timer end (win, lose, infinite never ends, online still repeats rounds), stock lives (lose one life and respawn, out at zero and spectate, match ends with one fighter left, killing the last bot wins), spawns off (no pick-ups for 40 s), items on a timer with open spots and a cap of 3, health on a timer only when on, each buff (power, rapid, swift, guard) with its numbers, health heal of 35 and skip at full HP, pick-up expiry, fixed bot count vs. auto-fill, difficulty table and Hard bots out-hitting Easy bots, PvE timer win/lose, and the story flow: eight stages, knockout win and time loss, survive win and loss, boss HP/one life/boss win, side bots, no respawn for the boss and a boss-stage time loss.
+- `tests/maps.test.ts` (21 tests, piece 4): five maps with names, blurbs, ten spawn points and valid collision data; each new map's identity (water and bridges, dense ruined walls, ice patches, four pits and ramps); every spawn point can walk to every other on every map; the server simulation loads each map's walls, rocks and spawns and water/pits block walking while shots fly over water and a shot crosses the Lagoon channel; a short-range Broadsword bot reaches and damages a Peashooter bot on every map (45 s); at least ten pick-ups with unique names and colours, every buff can drop and the Golden Orb is rare; spawn timer off/slow/normal/fast timing for items and health plus the next-item interval; cleaning of timer and map settings (off locks both toggles, old settings without a map stay on the island, defaults are random, random resolves with the rng); each new buff with its numbers (Shield Charge 55, Haste x1.55, Vampiric Tip 25%, Heavy Tip x1.6, Twin Shot two arrows fanned by 0.14 rad then back to one, Bouncy Shot bounces off the island wall, Golden Orb picks a strong buff and reports it, strong Power Up does 13 x 1.7); buffs refresh instead of stacking; the 8-stage list, maps and goals; the old save with stages 1 to 5 cleared keeps them and sees stage 6 next; story map override (stage, map id, random, junk); Baron Bumbershoot at 450 HP with a 10-ball bounce barrage around 3.5 s; knocking him out wins stage 8 by `boss`.
+- `tests/rooms-modes.test.ts` (7 tests): real Colyseus rooms for each mode: a custom room with infinite time, stock lives, fixed bots and items on drops an item and never health; a joiner with different settings cannot change the rules; a custom room with both spawn toggles off and a 1 minute timer drops nothing for 5.6 s; a PvE room uses the picked bot count and difficulty, spawns on, refuses a second player and clamps 99 bots to 6; story rooms give stage 2 its survive goal and the last stage a 300 HP Captain Crag with 3 lives for the hero; the online room still uses the online rules. New: skill tree nodes are sent at join, cleaned by the server (Thick Skin 2 gives +16 HP; a joining Thick Skin 9 clamps to 3 and an unmet Quick Hands is dropped), and a client that sends a `nodes` message mid-match is dropped without changing anything. Piece 4: every map loads in a real custom room with its `mapId`, `mapName` in the HUD line, a random room gets a concrete map, story stage 6 runs on Lagoon Lanes and stage 8 spawns the 450 HP Baron Bumbershoot on the Spire.
 - `tests/balance.test.ts` (1 test): 2 rounds per weapon across all 44 weapons; every weapon does more than 80 damage and at least 0.2 knockouts per bot-round, and lands within 0.6x to 1.45x of its class damage mean.
 
 - `tests/progress.test.ts` (28 tests): the XP curve (20 levels, 40 XP for level 2, every level longer than the last, top level and XP inside a level), XP awards (two knockouts in a round reach level 2, every mode pays for a finish, a story win pays 40 more, the boss 20 more), one skill point per level and 19 at level 20, the skill tree definition rules (4 branches, 3 to 5 nodes, 14 nodes, prerequisites point backwards in the same branch, requirements of 1 and 2 points), `sanitizeNodes` (clamping, prerequisites, unknown nodes, the 19 point cap, a list of ids) and `canBuyNode`, Fast Learner's XP multiplier, `resetSpentNodes`, cleaning a tampered save, stats and story stages, the save round trip in `localStorage` (save, reload, keep level, points and nodes, reset points, reset progress, legacy story migration, broken save), one node per branch changing the right simulation number (Sharpened Tips 13 -> 14.56 damage, Quick Hands 230 -> 197.8 ms cooldown, Steady Draw full draw in 700 ms instead of 850, Heavy Hitter melee 9 -> 9 * 1.06 * 1.24 and more blast damage, Light Feet +10% distance, Swift Dash 4500 -> 3420 ms while Bubble Shield stays 12000, Quick Recovery respawn 3500 -> 2660 ms, Ready Guard 1600 -> 2400 ms protection, Thick Skin +16 max HP and health pack cap, Better Mend 45 -> 58.5 HP, Sturdy Bubble 60 -> 74.4, Strong Pick-ups power 13 -> 18.46 damage / heal 35 -> 42 / Guard Bubble 40 -> 48, Long Buffs +30% buff time, Fast Learner XP 20 -> 24), bots keeping their baseline (`EMPTY_BONUS`, no nodes, perk HP), a levelled human (Sharpened Tips 3 + Thick Skin 3: 124 HP, +18% damage) fighting a level 1 Easy bot (its perk HP, no bonus; first hit 15.34 vs 13) and knocking it out first, and XP on the human result rows for an Online round end and a finished Custom match.
 
-Last run on the build machine: 7 test files, 107 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band (the default simulation used for balance is unchanged: no spawns, Normal bots, 2 minute rounds).
+Last run on the build machine: 8 test files, 129 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band (the default simulation used for balance is unchanged: no spawns, Normal bots, 2 minute rounds, Sunny Island map).
 
 ### What was checked in a real browser
 
@@ -522,10 +550,25 @@ Checked in the running game on this build (local server, Chromium browser, real 
 - **Piece 2 regression:** all four mode cards open their setup on the phone (Story, Online, PvE, Custom) with 5 skill cards and 6 perk cards, the save bar stays in sync when switching steps, and the 44 weapons, custom rules, story stages, phone controls and SKILL button work as before.
 - Noted while testing: Colyseus disconnects a client that sends a message type the room does not handle (for example `nodes` mid-match) and the room continues unchanged.
 
+### Piece 4 browser checks (maps, map picker, power-ups, 8-stage story)
+
+Checked in the running game on this build (local server, Chromium browser, real server state and real clicks):
+
+- **Map picker (desktop 1280 x 800):** Custom showed six cards (Random plus Sunny Island, Lagoon Lanes, Ruined Courtyard, Frostbite Ridge, Tower Spire) with a drawn thumbnail, name and one-line description; picking a card highlighted it and updated the summary; the six cards share the same picker in Custom, PvE and Story (Story adds "Stage map").
+- **Played each map:** a Custom room on each of the five maps started with the right `mapId` / `mapName` in the synced room state, the map name at the end of the HUD rules line and the map name in the round banner, and the arena drawn as that map (water and bridges on Lagoon Lanes, stone walls on Ruined Courtyard, snow and ice on Frostbite Ridge, the pit ring and ramps on Tower Spire). Screenshots of all five are above.
+- **Online Random:** with the default picker setting, Online joined and the server rolled Frostbite Ridge; the loading line read "Map: Frostbite Ridge · starting…" and the HUD line ended with "Frostbite Ridge".
+- **Pick-up timer:** Custom with Fast and health off read "items on · health off · spawns fast · 1 bot · Normal bots · Sunny Island".
+- **Pick-ups in play (desktop, Lagoon Lanes, Custom with fast spawns, health off, 0 to 1 bots):** the test steered the fighter to the nearest orb in the running match. In about 62 s it picked up and showed real toasts for Shield Charge ("An instant 55 point bubble for 6 s."), Guard Bubble and Vampiric Tip, and the Vampiric Tip flag was on the synced player.
+- **Phone size (390 x 844, touch controls on):** the map picker is two columns and fits the screen (no sideways scroll; cards 168 px wide). On the same phone layout, a Custom match on Random with fast spawns, health off and no bots showed the summary ending in "Random", the loading line "Map: Sunny Island · starting…" (the map the server rolled) and then the HUD line with "Sunny Island"; steering to orbs in the phone viewport picked up Twin Shot, Bouncy Shot and Shield Charge in 12 s, with the shield bubble drawn around the archer and the three toasts shown.
+- **Old save, stage 6 (phone size):** a save with stages 1 to 5 cleared (`shore`, `meadow`, `yard`, `tower`, `crag`, 420 XP) loaded as "5 / 8 stages cleared": stages 1 to 5 CLEARED, stage 6 "Tidepool Trial" NEXT and selected, stages 7 and 8 LOCKED. PLAY started "Stage 6: Tidepool Trial" on Lagoon Lanes (HUD line "Knock out 5 raiders in 100 seconds · 3 lives · Lagoon Lanes") with the loading line "Map: Lagoon Lanes · starting…".
+- **Bug found and fixed during these checks:** the title screen used to hide as soon as the room state attached, so the "Map: ... · starting..." line was drawn behind the title and the player never saw it. The title now stays up until the line has shown for 700 ms. The loading line text was also hard to read on the cream panel; it now uses dark text on a yellow pill.
+- **Regression:** `npx tsc --noEmit`, `npx vitest run` (8 files, 129 tests, includes the 21 new map / power-up / story tests) and `npx vite build` passed; `npm run balance -- 4` passed; the 44 weapons, 5 skills, 6 perks, save, custom rules and phone controls are unchanged and still work in the same browser run.
+
 ### What was not checked in a real browser
 
 - Winning a story stage by actually fighting through it in the browser, and a full PvE or custom match played to the end by hand. Stage wins and losses, boss knockouts, timer ends and stock-lives endings are covered by the simulation and room tests; the browser check fed the client the server's win payload to view the win screen and the save.
 - A health pack picked up while hurt in the browser (the heal of 35 HP is covered by the simulation test), and pick-ups in an Online round with other real players.
+- Piece 4: the Golden Orb, Heavy Tip, Haste Burst and the strong buff variants were not picked up in the browser (they are covered by the simulation and room tests); Twin Shot, Bouncy Shot and Shield Charge were picked up, and Vampiric Tip, Guard Bubble, Rapid Fire, Swift Feet, Power Up and Shield Charge were seen in play across the checks. Winning stage 6, 7 or 8 by fighting through it in the browser, and the Baron's Bounce Barrage in the browser, were not checked (the tests cover the 450 HP, the barrage and the stage 8 win).
 - A physical phone and real finger touches. The phone layouts and touch input were checked with a 390 x 844 viewport and synthetic touch (pointer) events in a desktop browser, not on real hardware.
 - Every one of the 44 weapons by hand in the browser. Four weapons were played in the browser (Bazooka, Assault Rifle, Katana and bots with bows/melee); the rest are covered by the automated weapons and balance tests, which run every weapon with bots.
 - A clean knockout of another human by the scripted browser test, and real Wi-Fi drops / the reconnect overlay.
@@ -534,7 +577,7 @@ Checked in the running game on this build (local server, Chromium browser, real 
 
 | Setting | Value |
 | --- | --- |
-| Arena | 1600 x 1200 world units, one island with blocks, rocks and bushes |
+| Arena | 1600 x 1200 world units, five maps in `src/shared/maps.ts` (same wall / rock / bush / spawn format plus water, pits, bridges, ramps and ice) |
 | Move speed | 235 units/s (62% while drawing a charge bow) |
 | Health | 100 HP (120 with Sturdy) |
 | Weapons | 44 weapons in 10 classes (stats and mechanics in `src/shared/weapons.ts`) |
@@ -550,9 +593,10 @@ Checked in the running game on this build (local server, Chromium browser, real 
 | Respawn | 3.5 s (2.1 s with Second Wind), plus 1.6 s protection |
 | Round | 2 minutes, then 8 s scoreboard (Online and PvE); Custom 0 to 60 minutes and Story stages 45 s to 120 s |
 | Stock lives | Off in Online and PvE; Custom 1 to 10; Story 1 to 3 |
-| Pick-ups | Item first at 4 s then every 9 s; health first at 5 s then every 11 s; fade after 14 s; at most 3 per kind; heal 35 HP; buffs last 8 s; pickup radius 18 |
+| Pick-ups | Item first at 4 s then every 9 s; health first at 5 s then every 11 s; spawn timer factor Off / Slow x1.6 / Normal x1 / Fast x0.6; fade after 14 s; at most 3 per kind; heal 35 HP; buffs last 8 s (new buffs 3.5 to 10 s, Golden Orb 12 s); Golden Orb weight 0.14 against 1; pickup radius 18 |
 | Bot difficulty | Easy / Normal / Hard: aim error x1.8 / x1 / x0.55, think time x1.45 / x1 / x0.65, dry-fire pause x1.5 / x1 / x0.55 (Normal is the balance baseline) |
-| Boss | Captain Crag: 300 HP (3x), bazooka, 1 life |
+| Boss | Captain Crag (stage 5): 300 HP (3x), bazooka, 1 life. Baron Bumbershoot (stage 8): 450 HP (1.5x boss HP), bouncy ball, 1 life, Bounce Barrage ring of 10 balls every 6 s |
+| Maps | Lagoon Lanes: two water channels crossed by four bridges. Ruined Courtyard: 18 walls. Frostbite Ridge: six ice patches (slide blends over ~280 ms). Tower Spire: four pits (r 82) around a tower platform with a cross of ramps |
 | Room size | Up to 8 humans; bots fill to 6 total (at least 4, at most 6 bots) |
 | Reconnect window | 12 s |
 | XP | 10 per knockout, 20 per finished round or match, +10 for topping an Online round, +40 for a story win, +20 for a boss win |

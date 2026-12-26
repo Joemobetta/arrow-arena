@@ -55,13 +55,20 @@ export class PlayerState extends Schema {
   @type("boolean") power = false;
   @type("boolean") rapid = false;
   @type("boolean") swift = false;
+  @type("boolean") haste = false;
+  @type("boolean") vamp = false;
+  @type("boolean") bouncy = false;
+  @type("boolean") twin = false;
+  @type("boolean") heavy = false;
+  /** True while a Golden Orb strong buff is active. */
+  @type("boolean") golden = false;
 }
 
 /** A power-up or health pickup on the map. */
 export class PickupState extends Schema {
   /** "item" or "health". */
   @type("string") kind = "item";
-  /** Buff key for item pickups ("power", "rapid", "swift", "guard"). */
+  /** Buff key for item pickups ("power", "rapid", "swift", "guard", "shield", "haste", "vamp", "bouncy", "twin", "heavy", "golden"). */
   @type("string") buff = "power";
   @type("float32") x = 0;
   @type("float32") y = 0;
@@ -120,6 +127,9 @@ export class ArenaState extends Schema {
   /** Story stage name and goal line (empty outside story mode). */
   @type("string") stageName = "";
   @type("string") goalText = "";
+  /** Active map id and name. */
+  @type("string") mapId = "island";
+  @type("string") mapName = "Sunny Island";
   @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
   @type({ map: ProjectileState }) projectiles = new MapSchema<ProjectileState>();
   @type({ map: TurretState }) turrets = new MapSchema<TurretState>();

@@ -3047,3 +3047,91 @@ body.touch #skillBtn {
     min-height: 46px;
   }
 }
+
+/* ---- piece 4: map picker, loading line and generated buff colours ---- */
+.loading-line {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffe7a8;
+  border: 2px solid #ff9f1c;
+  color: #3b2c14;
+  box-shadow: 0 2px 0 rgba(126, 98, 56, 0.35);
+  font: 700 13.5px/1.3 Fredoka, "Trebuchet MS", sans-serif;
+  text-align: center;
+}
+.map-block {
+  margin: 4px 0 14px;
+}
+.map-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.map-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 2.5px solid rgba(126, 98, 56, 0.45);
+  background: rgba(255, 247, 224, 0.72);
+  color: #3b2c14;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.map-card:hover {
+  transform: translateY(-1px);
+  border-color: #ffb03d;
+}
+.map-card.sel {
+  border-color: #ff9f1c;
+  box-shadow: 0 0 0 3px rgba(255, 176, 61, 0.35);
+  background: #fff3d1;
+}
+.map-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  border: 2px solid rgba(126, 98, 56, 0.35);
+  background: #3aa9e0;
+}
+.map-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.map-body b {
+  font: 700 13.5px/1.15 Fredoka, "Trebuchet MS", sans-serif;
+}
+.map-body span {
+  font-size: 11.5px;
+  line-height: 1.25;
+  opacity: 0.85;
+}
+@media (max-width: 430px) {
+  .map-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .map-body b {
+    font-size: 13px;
+  }
+  .map-body span {
+    font-size: 11px;
+  }
+  .map-card {
+    padding: 5px;
+  }
+}
+.toggle input:disabled + .tui {
+  opacity: 0.45;
+}
+.toggle input:disabled ~ .tlabel {
+  opacity: 0.55;
+}

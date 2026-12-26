@@ -14,6 +14,7 @@ export type NetEventName =
   | "skill"
   | "respawn"
   | "pickup"
+  | "bossMove"
   | "roundStart"
   | "roundEnd"
   | "matchEnd";
@@ -23,9 +24,11 @@ export interface JoinExtra {
   /** Story room: 0-based stage index. */
   stage?: number;
   /** PvE room: bot count and difficulty. */
-  pve?: { botCount: number; difficulty: BotDifficulty };
+  pve?: { botCount: number; difficulty: BotDifficulty; map?: string };
   /** Custom room: full custom settings. */
   custom?: CustomSettings;
+  /** Map pick: a map id, "random" or (story) "stage". Sent with every join. */
+  map?: string;
   /** Spent skill tree nodes (id -> rank). Sent with every join; the server cleans them. */
   nodes?: Record<string, number>;
 }
@@ -47,6 +50,7 @@ const ROOM_EVENTS: NetEventName[] = [
   "skill",
   "respawn",
   "pickup",
+  "bossMove",
   "roundStart",
   "roundEnd",
   "matchEnd",
@@ -83,6 +87,7 @@ export class Net {
       opts.difficulty = extra.pve?.difficulty;
     }
     if (mode === "custom") opts.custom = extra.custom;
+    if (extra.map !== undefined) opts.map = extra.map;
     const room =
       mode === "online" ? await this.client.joinOrCreate("arena", opts) : await this.client.create(mode, opts);
     this.attach(room);

@@ -1,6 +1,6 @@
 // Small 2D physics helpers shared by the server simulation and the client prediction.
 import { WORLD_W, WORLD_H } from "./constants";
-import { WALLS, ROCKS } from "./map";
+import { WALLS, ROCKS, type Circle, type Rect } from "./map";
 
 export interface RayHit {
   /** Fraction along the segment, 0 at start and 1 at end. */
@@ -9,8 +9,21 @@ export interface RayHit {
   y: number;
 }
 
-/** Push a circle out of walls, rocks and the arena edge. */
-export function resolveCircle(x: number, y: number, r: number): { x: number; y: number } {
+/**
+ * Collision set for one map. `water` and `pits` stop walking only; shots fly over them.
+ * The default set is the original island map, so callers that do not pass one keep working.
+ */
+export interface Solids {
+  walls: Rect[];
+  rocks: Circle[];
+  water?: Rect[];
+  pits?: Circle[];
+}
+
+const DEFAULT_SOLIDS: Solids = { walls: WALLS, rocks: ROCKS };
+
+/** Push a circle out of walls, rocks, water, pits and the arena edge. */
+export function resolveCircle(x: number, y: number, r: number, solid: Solids = DEFAULT_SOLIDS): { x: number; y: number } {
   for (let pass = 0; pass < 2; pass++) {
     // Arena bounds
     if (x < r) x = r;
@@ -18,8 +31,9 @@ export function resolveCircle(x: number, y: number, r: number): { x: number; y: 
     if (y < r) y = r;
     if (y > WORLD_H - r) y = WORLD_H - r;
 
-    // Rectangular walls
-    for (const w of WALLS) {
+    // Rectangular walls, water and arena bounds
+    const rects: Rect[] = solid.water && solid.water.length ? [...solid.walls, ...solid.water] : solid.walls;
+    for (const w of rects) {
       const nx = x < w.x ? w.x : x > w.x + w.w ? w.x + w.w : x;
       const ny = y < w.y ? w.y : y > w.y + w.h ? w.y + w.h : y;
       const dx = x - nx;
@@ -44,8 +58,9 @@ export function resolveCircle(x: number, y: number, r: number): { x: number; y: 
       }
     }
 
-    // Round rocks
-    for (const c of ROCKS) {
+    // Round rocks and pits
+    const circles: Circle[] = solid.pits && solid.pits.length ? [...solid.rocks, ...solid.pits] : solid.rocks;
+    for (const c of circles) {
       const dx = x - c.x;
       const dy = y - c.y;
       const min = r + c.r;
@@ -63,26 +78,42 @@ export function resolveCircle(x: number, y: number, r: number): { x: number; y: 
   return { x, y };
 }
 
-/** Move a circle by (dx, dy) and slide along walls and rocks. */
-export function moveCircle(x: number, y: number, r: number, dx: number, dy: number): { x: number; y: number } {
+/** Move a circle by (dx, dy) and slide along the solids of the map. */
+export function moveCircle(
+  x: number,
+  y: number,
+  r: number,
+  dx: number,
+  dy: number,
+  solid: Solids = DEFAULT_SOLIDS,
+): { x: number; y: number } {
   const dist = Math.hypot(dx, dy);
   const steps = Math.max(1, Math.ceil(dist / 8));
   let px = x;
   let py = y;
   for (let i = 0; i < steps; i++) {
-    const p = resolveCircle(px + dx / steps, py + dy / steps, r);
+    const p = resolveCircle(px + dx / steps, py + dy / steps, r, solid);
     px = p.x;
     py = p.y;
   }
   return { x: px, y: py };
 }
 
-/** True when a point is inside a wall or rock (with an optional inflation). */
-export function pointBlocked(x: number, y: number, inflate = 0): boolean {
-  for (const w of WALLS) {
+/** True when a point is inside a wall, rock (or water/pit when given) with an optional inflation. */
+export function pointBlocked(x: number, y: number, inflate = 0, solid: Solids = DEFAULT_SOLIDS): boolean {
+  for (const w of solid.walls) {
     if (x > w.x - inflate && x < w.x + w.w + inflate && y > w.y - inflate && y < w.y + w.h + inflate) return true;
   }
-  for (const c of ROCKS) {
+  for (const w of solid.water ?? []) {
+    if (x > w.x - inflate && x < w.x + w.w + inflate && y > w.y - inflate && y < w.y + w.h + inflate) return true;
+  }
+  for (const c of solid.rocks) {
+    const rr = c.r + inflate;
+    const dx = x - c.x;
+    const dy = y - c.y;
+    if (dx * dx + dy * dy < rr * rr) return true;
+  }
+  for (const c of solid.pits ?? []) {
     const rr = c.r + inflate;
     const dx = x - c.x;
     const dy = y - c.y;
@@ -92,16 +123,23 @@ export function pointBlocked(x: number, y: number, inflate = 0): boolean {
 }
 
 /** Nearest hit of a segment against walls and rocks. Returns null when nothing blocks it. */
-export function raycastStatic(x0: number, y0: number, x1: number, y1: number, inflate = 0): RayHit | null {
+export function raycastStatic(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  inflate = 0,
+  solid: Solids = DEFAULT_SOLIDS,
+): RayHit | null {
   const dx = x1 - x0;
   const dy = y1 - y0;
   let best = Infinity;
 
-  if (pointBlocked(x0, y0, 0)) {
+  if (pointBlocked(x0, y0, 0, { walls: solid.walls, rocks: solid.rocks })) {
     return { t: 0, x: x0, y: y0 };
   }
 
-  for (const w of WALLS) {
+  for (const w of solid.walls) {
     const minX = w.x - inflate;
     const maxX = w.x + w.w + inflate;
     const minY = w.y - inflate;
@@ -133,7 +171,7 @@ export function raycastStatic(x0: number, y0: number, x1: number, y1: number, in
     if (tmin < best) best = tmin;
   }
 
-  for (const c of ROCKS) {
+  for (const c of solid.rocks) {
     const t = segmentCircle(x0, y0, x1, y1, c.x, c.y, c.r + inflate);
     if (t !== null && t < best) best = t;
   }
@@ -171,7 +209,13 @@ export function segmentCircle(
 }
 
 /** True when nothing solid sits between the two points. */
-export function hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
-  const hit = raycastStatic(x0, y0, x1, y1, 0);
+export function hasLineOfSight(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  solid: Solids = DEFAULT_SOLIDS,
+): boolean {
+  const hit = raycastStatic(x0, y0, x1, y1, 0, solid);
   return hit === null || hit.t >= 0.985;
 }

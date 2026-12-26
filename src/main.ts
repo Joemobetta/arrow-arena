@@ -10,6 +10,8 @@ import { OUT, circle, fillRR } from "./render/draw";
 import { SKINS, skinOf } from "./render/skins";
 import { drawTitleScene } from "./render/title";
 import { drawWeaponIcon } from "./render/weapons";
+import { drawMapThumb } from "./render/world";
+import { MAPS, isMapId, mapById, type MapId } from "./shared/maps";
 import { NAME_MAX, SKIN_COUNT, clamp } from "./shared/constants";
 import { PERKS, PERK_COUNT, wrapPerk } from "./shared/perks";
 import {
@@ -19,6 +21,8 @@ import {
   LIVES_MAX,
   BOTS_MAX,
   PVE_BOTS_MIN,
+  SPAWN_RATE_LABEL,
+  cleanMapChoice,
   describeRules,
   livesWords,
   rulesForCustom,
@@ -29,6 +33,7 @@ import {
   type BotDifficulty,
   type CustomSettings,
   type GameMode,
+  type MapChoice,
   type PveSettings,
 } from "./shared/rules";
 import { SKILLS, SKILL_COUNT, skillOf, wrapSkill } from "./shared/skills";
@@ -76,9 +81,11 @@ const WEAPON_KEY = "arrow-arena-weapon";
 const SKILL_KEY = "arrow-arena-skill";
 const CUSTOM_KEY = "arrow-arena-custom";
 const PVE_KEY = "arrow-arena-pve";
+const ONLINE_MAP_KEY = "arrow-arena-map-online";
+const STORY_MAP_KEY = "arrow-arena-map-story";
 
 const MODE_INFO: Record<GameMode, { name: string; desc: string; play: string }> = {
-  story: { name: "Story", desc: "Play alone through 5 stages in order. A cleared stage stays cleared.", play: "PLAY STAGE" },
+  story: { name: "Story", desc: "Play alone through 8 stages in order. A cleared stage stays cleared.", play: "PLAY STAGE" },
   online: { name: "Online", desc: "Play with other people in the public arena. Bots fill empty seats.", play: "PLAY ONLINE" },
   pve: { name: "PvE", desc: "Play alone against bots. Pick the difficulty and bot count.", play: "PLAY PVE" },
   custom: { name: "Custom", desc: "Play a match with your own rules.", play: "PLAY CUSTOM" },
@@ -105,6 +112,7 @@ const storyProgressEl = el("storyProgress");
 const nameInput = el<HTMLInputElement>("nameInput");
 const playBtn = el<HTMLButtonElement>("playBtn");
 const joinError = el("joinError");
+const loadingLine = el("loadingLine");
 const lookPrev = el<HTMLButtonElement>("lookPrev");
 const lookNext = el<HTMLButtonElement>("lookNext");
 const lookName = el("lookName");
@@ -156,6 +164,10 @@ let custom: CustomSettings = { ...DEFAULT_CUSTOM };
 let customStock = false;
 let customStockLives = 3;
 let pve: PveSettings = { ...DEFAULT_PVE };
+/** Online map pick: "random" unless the host chose a map. */
+let onlineMap: MapChoice = "random";
+/** Story map pick: "stage" = each stage's own map. */
+let storyMap: MapChoice | "stage" = "stage";
 let lastJoin = { name: "Archer", skin: 0, perk: 0, weapon: 0, skill: 0 };
 
 function store(key: string, value: string): void {
@@ -509,13 +521,125 @@ function botWords(n: number): string {
   return `${n} ${plural(n, "bot", "bots")}`;
 }
 
+// ------------------------------------------------------------- map picker
+
+function mapChoiceFor(m: GameMode): string {
+  if (m === "story") return storyMap;
+  if (m === "pve") return pve.map;
+  if (m === "custom") return custom.map;
+  return onlineMap;
+}
+
+function mapWords(choice: string): string {
+  if (choice === "stage") return "Stage map";
+  if (choice === "random") return "Random";
+  return mapById(choice).name;
+}
+
+function mapPickerHtml(m: GameMode): string {
+  const cur = mapChoiceFor(m);
+  const opts: Array<{ value: string; name: string; blurb: string }> = [];
+  if (m === "story") opts.push({ value: "stage", name: "Stage map", blurb: "Each stage plays on its own map." });
+  opts.push({ value: "random", name: "Random", blurb: "Random map. The loading line shows which one was picked." });
+  for (const map of MAPS) opts.push({ value: map.id, name: map.name, blurb: map.blurb });
+  const cards = opts
+    .map(
+      (o) => `<button type="button" class="map-card${o.value === cur ? " sel" : ""}" role="radio" aria-checked="${o.value === cur}" data-map="${o.value}">
+        <canvas class="map-thumb" width="192" height="144" aria-hidden="true"></canvas>
+        <span class="map-body"><b>${escapeHtml(o.name)}</b><span>${escapeHtml(o.blurb)}</span></span>
+      </button>`,
+    )
+    .join("");
+  return `<div class="map-block"><div class="opt-label">Map <b id="mapPickNow"></b></div><div class="map-row" id="mapPicker" role="radiogroup" aria-label="Map">${cards}</div></div>`;
+}
+
+function paintMapPicker(m: GameMode): void {
+  const row = modeOptions.querySelector("#mapPicker");
+  if (!row) return;
+  const cur = mapChoiceFor(m);
+  for (const card of Array.from(row.querySelectorAll<HTMLButtonElement>(".map-card"))) {
+    const v = card.dataset.map || "random";
+    const on = v === cur;
+    card.classList.toggle("sel", on);
+    card.setAttribute("aria-checked", on ? "true" : "false");
+    const cv = card.querySelector<HTMLCanvasElement>(".map-thumb");
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) continue;
+    if (v === "stage" || v === "random") {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      const g = ctx.createLinearGradient(0, 0, 0, cv.height);
+      g.addColorStop(0, "#3AA9E0");
+      g.addColorStop(1, "#2B7FB8");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(0, 0, cv.width, cv.height, 16);
+      ctx.fill();
+      ctx.fillStyle = "#FFE066";
+      ctx.strokeStyle = "#173149";
+      ctx.lineWidth = 5;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      if (v === "stage") {
+        ctx.font = "800 30px Fredoka, 'Trebuchet MS', sans-serif";
+        ctx.strokeText("STAGE", cv.width / 2, cv.height / 2 + 2);
+        ctx.fillText("STAGE", cv.width / 2, cv.height / 2 + 2);
+      } else {
+        ctx.font = "800 86px Fredoka, 'Trebuchet MS', sans-serif";
+        ctx.strokeText("?", cv.width / 2, cv.height / 2 + 6);
+        ctx.fillText("?", cv.width / 2, cv.height / 2 + 6);
+      }
+    } else {
+      drawMapThumb(ctx, mapById(v), cv.width, cv.height);
+    }
+  }
+  const now = modeOptions.querySelector("#mapPickNow");
+  if (now) now.textContent = mapWords(cur);
+}
+
+function wireMapPicker(m: GameMode): void {
+  paintMapPicker(m);
+  const row = modeOptions.querySelector("#mapPicker");
+  if (!row) return;
+  row.addEventListener("click", (e) => {
+    const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".map-card");
+    if (!card) return;
+    const v = card.dataset.map || "random";
+    if (v === mapChoiceFor(m)) return;
+    sfx.unlock();
+    sfx.click();
+    if (m === "story") {
+      storyMap = v === "stage" || v === "random" ? v : mapById(v).id;
+      store(STORY_MAP_KEY, storyMap);
+      paintMapPicker(m);
+      refreshStageList();
+    } else if (m === "pve") {
+      pve = sanitizePve({ ...pve, map: v });
+      store(PVE_KEY, JSON.stringify(pve));
+      paintMapPicker(m);
+      refreshPveSummary();
+    } else if (m === "custom") {
+      custom = sanitizeCustom({ ...custom, map: v });
+      saveCustom();
+      paintMapPicker(m);
+      refreshCustomUI();
+    } else {
+      onlineMap = cleanMapChoice(v, "random");
+      store(ONLINE_MAP_KEY, onlineMap);
+      paintMapPicker(m);
+    }
+  });
+}
+
 function buildModeOptions(): void {
   if (mode === "online") {
-    modeOptions.innerHTML = `<div class="opt-note">Public arena: 2 minute rounds, infinite lives, power-up items and health pick-ups on. Bots fill empty seats and other players can join your room.</div>`;
+    modeOptions.innerHTML = `${mapPickerHtml("online")}
+      <div class="opt-note">Public arena: 2 minute rounds, infinite lives, power-up items and health pick-ups on. Random map unless the first player picks one. Bots fill empty seats and other players can join your room.</div>`;
+    wireMapPicker("online");
     return;
   }
   if (mode === "pve") {
     modeOptions.innerHTML = `
+      ${mapPickerHtml("pve")}
       <div class="opt-row">
         <div class="opt-label">Bot difficulty</div>
         ${difficultyButtons("diff", pve.difficulty)}
@@ -526,7 +650,8 @@ function buildModeOptions(): void {
       </div>
       <div class="opt-note" id="pveSummary"></div>`;
     refreshPveSummary();
-    const diffWrap = modeOptions.querySelector(".seg")!;
+    wireMapPicker("pve");
+    const diffWrap = modeOptions.querySelector("button[data-diff]")!.parentElement!;
     diffWrap.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-diff]");
       if (!b) return;
@@ -552,6 +677,7 @@ function buildModeOptions(): void {
   if (mode === "custom") {
     const total = customStockLives;
     modeOptions.innerHTML = `
+      ${mapPickerHtml("custom")}
       <div class="opt-row">
         <div class="opt-label">Match time <b id="cTimeVal"></b></div>
         <input type="range" id="cTime" class="range" min="0" max="60" step="1" value="${custom.timerMin}" aria-label="Match time in minutes" />
@@ -564,6 +690,15 @@ function buildModeOptions(): void {
           { value: "stock", label: "Stock lives" },
         ], customStock ? "stock" : "infinite")}
         <input type="range" id="cLives" class="range hidden" min="1" max="${LIVES_MAX}" step="1" value="${total}" aria-label="Stock lives" />
+      </div>
+      <div class="opt-row">
+        <div class="opt-label">Pick-up timer <b id="cRateVal"></b></div>
+        ${segButtons("rate", [
+          { value: "off", label: "Off" },
+          { value: "slow", label: "Slow" },
+          { value: "normal", label: "Normal" },
+          { value: "fast", label: "Fast" },
+        ], custom.spawnRate)}
       </div>
       <div class="opt-row opt-toggles">
         <label class="toggle"><input type="checkbox" id="cItems" ${custom.spawnItems ? "checked" : ""} /><span class="tui" aria-hidden="true"></span><span class="tlabel">Power-up items <em>random buff orbs</em></span></label>
@@ -579,13 +714,26 @@ function buildModeOptions(): void {
       </div>
       <div class="opt-note" id="cSummary"></div>`;
     refreshCustomUI();
+    wireMapPicker("custom");
+    const rateWrap = modeOptions.querySelector("button[data-rate]")!.parentElement!;
+    rateWrap.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-rate]");
+      if (!b) return;
+      sfx.unlock();
+      sfx.click();
+      const rate = b.dataset.rate as CustomSettings["spawnRate"];
+      const off = rate === "off";
+      custom = sanitizeCustom({ ...custom, spawnRate: rate, spawnItems: !off, spawnHealth: !off });
+      saveCustom();
+      refreshCustomUI();
+    });
     const time = modeOptions.querySelector<HTMLInputElement>("#cTime")!;
     time.addEventListener("input", () => {
       custom = sanitizeCustom({ ...custom, timerMin: time.value });
       saveCustom();
       refreshCustomUI();
     });
-    const livesWrap = modeOptions.querySelector(".seg")!;
+    const livesWrap = modeOptions.querySelector("button[data-livesmode]")!.parentElement!;
     livesWrap.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-livesmode]");
       if (!b) return;
@@ -626,7 +774,7 @@ function buildModeOptions(): void {
       saveCustom();
       refreshCustomUI();
     });
-    const diffWrap = modeOptions.querySelectorAll(".seg")[1]!;
+    const diffWrap = modeOptions.querySelector("button[data-diff]")!.parentElement!;
     diffWrap.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-diff]");
       if (!b) return;
@@ -642,7 +790,7 @@ function buildModeOptions(): void {
     });
     return;
   }
-  // Story: five stage cards, in order. A stage opens when the one before it is cleared.
+  // Story: eight stage cards, in order. A stage opens when the one before it is cleared.
   modeOptions.innerHTML = `
     <div class="stage-list" id="stageList" role="radiogroup" aria-label="Story stages">
       ${STAGES.map((st, i) => {
@@ -651,13 +799,15 @@ function buildModeOptions(): void {
         const tag = cleared ? "CLEARED" : !unlocked ? "LOCKED" : i === 0 || storyCleared.length === i ? "NEXT" : "OPEN";
         return `<button type="button" class="stage-card${cleared ? " cleared" : ""}${unlocked ? "" : " locked"}" role="radio" aria-checked="false" data-stage="${i}" ${unlocked ? "" : "disabled"}>
           <span class="st-num">${st.num}</span>
-          <span class="st-body"><b>${escapeHtml(st.name)}</b><span>${escapeHtml(st.goalText)}</span></span>
+          <span class="st-body"><b>${escapeHtml(st.name)}</b><span>${escapeHtml(st.goalText)} · ${escapeHtml(mapById(st.map).name)}</span></span>
           <em class="st-tag">${tag}</em>
         </button>`;
       }).join("")}
     </div>
+    ${mapPickerHtml("story")}
     <div class="opt-note" id="stageNote"></div>`;
   refreshStageList();
+  wireMapPicker("story");
   modeOptions.querySelector("#stageList")!.addEventListener("click", (e) => {
     const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".stage-card");
     if (!card || card.disabled) return;
@@ -673,7 +823,7 @@ function buildModeOptions(): void {
 function refreshPveSummary(): void {
   const sum = modeOptions.querySelector("#pveSummary");
   if (!sum) return;
-  sum.textContent = describeRules(rulesForPve(pve));
+  sum.textContent = `${describeRules(rulesForPve(pve))} · ${mapWords(pve.map)}`;
 }
 
 function saveCustom(): void {
@@ -693,8 +843,26 @@ function refreshCustomUI(): void {
   }
   const botsVal = q("#cBotsVal");
   if (botsVal) botsVal.textContent = botWords(custom.botCount);
+  const rateVal = q("#cRateVal");
+  if (rateVal) rateVal.textContent = SPAWN_RATE_LABEL[custom.spawnRate];
+  const off = custom.spawnRate === "off";
+  const itemsBox = q("#cItems") as HTMLInputElement | null;
+  if (itemsBox) {
+    itemsBox.checked = custom.spawnItems;
+    itemsBox.disabled = off;
+  }
+  const healthBox = q("#cHealth") as HTMLInputElement | null;
+  if (healthBox) {
+    healthBox.checked = custom.spawnHealth;
+    healthBox.disabled = off;
+  }
+  for (const b of Array.from(modeOptions.querySelectorAll<HTMLButtonElement>("button[data-rate]"))) {
+    const on = b.dataset.rate === custom.spawnRate;
+    b.classList.toggle("sel", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
   const sum = q("#cSummary");
-  if (sum) sum.textContent = describeRules(rulesForCustom(custom));
+  if (sum) sum.textContent = `${describeRules(rulesForCustom(custom))} · ${mapWords(custom.map)}`;
 }
 
 function refreshStageList(): void {
@@ -708,7 +876,8 @@ function refreshStageList(): void {
   const note = modeOptions.querySelector("#stageNote");
   const st = STAGES[selectedStage];
   if (note && st) {
-    note.innerHTML = `<b>${escapeHtml(st.name)}</b> - ${escapeHtml(st.intro)}<br><span>${escapeHtml(st.goalText)} · ${st.lives} ${plural(st.lives, "life", "lives")} · ${timerWords(st.timerSec)} · ${st.bots + (st.bossWeapon ? 1 : 0)} bots (${DIFFICULTY_LABEL[st.difficulty]})</span>`;
+    const mapTxt = storyMap === "stage" ? `Stage map: ${mapById(st.map).name}` : `Map: ${mapWords(storyMap)}`;
+    note.innerHTML = `<b>${escapeHtml(st.name)}</b> - ${escapeHtml(st.intro)}<br><span>${escapeHtml(st.goalText)} · ${st.lives} ${plural(st.lives, "life", "lives")} · ${timerWords(st.timerSec)} · ${st.bots + (st.bossWeapon ? 1 : 0)} bots (${DIFFICULTY_LABEL[st.difficulty]}) · ${escapeHtml(mapTxt)}</span>`;
   }
 }
 
@@ -902,6 +1071,7 @@ function buildJoinExtra(): JoinExtra {
   if (mode === "story") extra.stage = selectedStage;
   if (mode === "pve") extra.pve = { ...pve };
   if (mode === "custom") extra.custom = { ...custom };
+  extra.map = mapChoiceFor(mode);
   // Spent skill tree nodes go with every join. The server cleans them and fixes them for this fighter.
   extra.nodes = { ...progress.nodes };
   return extra;
@@ -923,6 +1093,8 @@ async function startJoin(
   playBtn.disabled = true;
   playBtn.textContent = "JOINING…";
   joinError.classList.add("hidden");
+  loadingLine.textContent = "Joining…";
+  loadingLine.classList.remove("hidden");
   if (fromRejoin) {
     rejoinBtn.disabled = true;
     rejoinBtn.textContent = "REJOINING…";
@@ -932,6 +1104,10 @@ async function startJoin(
     if (!game) game = new Game(gameCanvas, sfx, { onStatus, onExit: returnToTitle, onReplay: replay, onAward });
     game.setTouchMode(preferredTouch);
     await game.join(name, skin, perk, weapon, skill, extra);
+    // Show which map was picked (random maps are rolled by the server) before the arena appears.
+    loadingLine.textContent = `Map: ${game.mapName} · starting…`;
+    await new Promise((resolve) => window.setTimeout(resolve, 700));
+    loadingLine.classList.add("hidden");
     titleEl.classList.add("hidden");
     hideConn();
   } catch (err) {
@@ -942,6 +1118,7 @@ async function startJoin(
       joinError.textContent = "Could not reach the game server. Please try again.";
       joinError.classList.remove("hidden");
     }
+    loadingLine.classList.add("hidden");
   } finally {
     joining = false;
     playBtn.disabled = false;
@@ -1017,6 +1194,9 @@ storyCleared = [...progress.storyCleared];
   customStockLives = custom.lives > 0 ? custom.lives : 3;
   const rawPve = loadJson<Partial<PveSettings>>(PVE_KEY);
   pve = sanitizePve(rawPve ?? DEFAULT_PVE);
+  onlineMap = cleanMapChoice(load(ONLINE_MAP_KEY), "random");
+  const rawStoryMap = load(STORY_MAP_KEY);
+  storyMap = rawStoryMap === "stage" || rawStoryMap === "random" ? rawStoryMap : rawStoryMap && isMapId(rawStoryMap) ? rawStoryMap : "stage";
 }
 
 lookName.textContent = skinOf(selectedSkin).name;
