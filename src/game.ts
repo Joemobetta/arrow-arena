@@ -15,6 +15,7 @@ import { moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
 import { skillOf } from "./shared/skills";
 import { isCharge, weaponOf, type WeaponKind, type WeaponDef } from "./shared/weapons";
 import type { RankingRow } from "./shared/sim";
+import type { AwardInfo, XpSummary } from "./shared/progress";
 import {
   BUFF_INFO,
   SWIFT_MULT,
@@ -201,22 +202,17 @@ interface ChainFx {
 
 export type ReplayKind = "retry" | "next" | "again";
 
-export interface MatchEndInfo {
-  outcome: "win" | "lose";
-  reason: string;
-  mode: GameMode;
-  /** Story stage index (0-based) or -1 outside story mode. */
-  stageIndex: number;
-}
-
 export interface GameUi {
   onStatus(status: NetStatus): void;
   /** The player pressed Menu or left a finished match back to the title screen. */
   onExit(): void;
   /** Retry (story), Next (story) or Play again (PvE / custom). */
   onReplay(kind: ReplayKind): void;
-  /** A non-online match ended: the title screen saves story progress here. */
-  onMatchEnd(info: MatchEndInfo): void;
+  /**
+   * A round or match ended. The save adds the XP (and stats) and returns the summary shown on the
+   * end screen. The XP amount comes from the server's result row, never from a client request.
+   */
+  onAward(info: AwardInfo): XpSummary;
 }
 
 interface RoundEndPayload {
@@ -346,6 +342,7 @@ export class Game {
   private elMeTitle = byId("meTitle");
   private elMeSub = byId("meSub");
   private elMeList = byId("meList");
+  private elMeXp = byId("meXp");
   private elMeBtns = byId("meBtns");
   private elRespawnWait = byId("respawnWait");
   private elRespawnOut = byId("respawnOut");
@@ -379,6 +376,7 @@ export class Game {
   private elRoundEnd = byId("roundEnd");
   private elReTitle = byId("reTitle");
   private elReSub = byId("reSub");
+  private elReXp = byId("reXp");
   private elReList = byId("reList");
   private elReNext = byId("reNext");
   private elHurt = byId("hurtVignette");
@@ -741,6 +739,19 @@ export class Game {
     if (winners.includes(this.meId)) this.elReSub.textContent = "That's you - great shooting!";
     else if (myPlace > 0) this.elReSub.textContent = `You placed #${myPlace} this round.`;
     else this.elReSub.textContent = "Round over.";
+    const my = ranking.find((r) => r.id === this.meId);
+    const summary = my
+      ? this.ui.onAward({
+          kind: "round",
+          mode: "online",
+          stageIndex: -1,
+          knockouts: my.score,
+          baseXp: my.xp ?? 0,
+          won: winners.includes(this.meId),
+          reason: "round",
+        })
+      : null;
+    this.renderXpBlock(this.elReXp, summary);
     const medals = ["🥇", "🥈", "🥉"];
     this.elReList.innerHTML = ranking
       .map((r, i) => {
@@ -755,6 +766,36 @@ export class Game {
 
   private hideRoundEnd(): void {
     this.elRoundEnd.classList.add("hidden");
+  }
+
+  /** XP + level block under the result list: "+N XP", level, a short bar and a note. */
+  private renderXpBlock(el: HTMLElement, summary: XpSummary | null): void {
+    if (!summary) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      return;
+    }
+    el.classList.remove("hidden");
+    el.classList.toggle("up", summary.leveledUp);
+    const pct = summary.maxed ? 100 : summary.need > 0 ? clamp((summary.into / summary.need) * 100, 0, 100) : 0;
+    const levelText = summary.maxed ? `Level ${summary.level} (max)` : `Level ${summary.level}`;
+    const xpText = summary.maxed ? "Top level reached" : `${summary.into} / ${summary.need} XP to level ${summary.level + 1}`;
+    let note: string;
+    if (summary.leveledUp) {
+      const pts = summary.levelsGained === 1 ? "1 skill point" : `${summary.levelsGained} skill points`;
+      note = `<b>LEVEL UP!</b> You got ${pts}. Spend ${summary.levelsGained === 1 ? "it" : "them"} in the Skill tree on the menu.`;
+    } else if (summary.maxed) {
+      note = summary.points > 0 ? `Top level. You still have ${summary.points} skill point${summary.points === 1 ? "" : "s"} to spend.` : "Top level reached.";
+    } else if (summary.points > 0) {
+      note = `You have ${summary.points} unspent skill point${summary.points === 1 ? "" : "s"}. Spend ${summary.points === 1 ? "it" : "them"} in the Skill tree.`;
+    } else {
+      note = "Keep playing to level up.";
+    }
+    el.innerHTML =
+      `<div class="end-xp-top"><b class="xp-gain">+${summary.gained} XP</b><span class="xp-level">${levelText}</span></div>` +
+      `<div class="xpbar"><i style="width:${pct.toFixed(1)}%"></i></div>` +
+      `<div class="end-xp-mid">${xpText}</div>` +
+      `<div class="end-xp-note">${note}</div>`;
   }
 
   /** Win / lose screen for story, PvE and custom matches. */
@@ -813,8 +854,20 @@ export class Game {
       });
       this.elMeBtns.appendChild(btn);
     }
+    const my = ranking.find((r) => r.id === this.meId);
+    const summary = my
+      ? this.ui.onAward({
+          kind: "match",
+          mode,
+          stageIndex: this.stageIndex,
+          knockouts: my.score,
+          baseXp: my.xp ?? 0,
+          won,
+          reason: p.reason,
+        })
+      : null;
+    this.renderXpBlock(this.elMeXp, summary);
     this.elMatchEnd.classList.remove("hidden");
-    this.ui.onMatchEnd({ outcome: p.outcome, reason: p.reason, mode, stageIndex: this.stageIndex });
   }
 
   private hideMatchEnd(): void {

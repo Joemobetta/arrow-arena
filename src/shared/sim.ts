@@ -22,6 +22,8 @@ import {
 } from "./constants";
 import { PERK_COUNT, hitRadiusFor, moveSpeedFor, perkOf, respawnMsFor, wrapPerk } from "./perks";
 import { SKILL_COUNT, skillOf, wrapSkill } from "./skills";
+import { skillBonusesFor, type NodeRanks, type SkillBonuses } from "./skilltree";
+import { xpForMatch, xpForRound } from "./progress";
 import {
   WEAPON_COUNT,
   type WeaponKind,
@@ -159,6 +161,10 @@ export interface SimPlayer {
   powerIn: number;
   rapidIn: number;
   swiftIn: number;
+  /** Spent skill tree nodes (fixed at join; bots always have none). */
+  nodes: NodeRanks;
+  /** Node bonuses worked out from `nodes` when the fighter is made. */
+  bonus: SkillBonuses;
 }
 
 export interface SimProjectile {
@@ -230,6 +236,8 @@ export interface RankingRow {
   weapon: number;
   skill: number;
   bot: boolean;
+  /** XP this fighter earned from the result (0 for bots). */
+  xp: number;
 }
 
 export type SimEvent =
@@ -372,9 +380,9 @@ export class ArenaSim {
 
   // ---------------------------------------------------------------- players
 
-  addHuman(id: string, name: string, skin: number, perk = 0, weapon = 0, skill = 0): SimPlayer {
+  addHuman(id: string, name: string, skin: number, perk = 0, weapon = 0, skill = 0, nodes: NodeRanks = {}): SimPlayer {
     const spawn = this.pickSpawn();
-    const p = this.makePlayer(id, name, skin, wrapPerk(perk), wrapWeapon(weapon), wrapSkill(skill), false, 0, spawn.x, spawn.y);
+    const p = this.makePlayer(id, name, skin, wrapPerk(perk), wrapWeapon(weapon), wrapSkill(skill), false, 0, spawn.x, spawn.y, false, nodes);
     this.players.set(id, p);
     return p;
   }
@@ -391,7 +399,9 @@ export class ArenaSim {
     x: number,
     y: number,
     boss = false,
+    nodes: NodeRanks = {},
   ): SimPlayer {
+    const bonus = skillBonusesFor(nodes);
     return {
       id,
       name,
@@ -406,12 +416,14 @@ export class ArenaSim {
       powerIn: 0,
       rapidIn: 0,
       swiftIn: 0,
+      nodes,
+      bonus,
       x,
       y,
       aim: 0,
       vx: 0,
       vy: 0,
-      hp: maxHpForPlayer(perk, boss),
+      hp: maxHpForPlayer(perk, boss) + bonus.hp,
       score: 0,
       damageDealt: 0,
       alive: true,
@@ -569,6 +581,11 @@ export class ArenaSim {
     return scored[0].s;
   }
 
+  /** Max HP for a fighter: perk, boss multiplier and the Thick Skin node. */
+  private maxHp(p: SimPlayer): number {
+    return maxHpForPlayer(p.perk, p.boss) + p.bonus.hp;
+  }
+
   ranking(): RankingRow[] {
     return [...this.players.values()]
       .map((p) => ({
@@ -580,6 +597,7 @@ export class ArenaSim {
         weapon: p.weapon,
         skill: p.skill,
         bot: p.bot,
+        xp: 0,
       }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   }
@@ -591,7 +609,7 @@ export class ArenaSim {
     p.y = y;
     p.vx = 0;
     p.vy = 0;
-    p.hp = maxHpForPlayer(p.perk, p.boss);
+    p.hp = this.maxHp(p);
     p.livesLeft = this.initialLives(p.bot);
     p.eliminated = false;
     p.powerIn = 0;
@@ -604,7 +622,7 @@ export class ArenaSim {
     p.drawing = false;
     p.cooldown = 0;
     p.respawnIn = 0;
-    p.protectIn = SPAWN_PROTECT_MS;
+    p.protectIn = SPAWN_PROTECT_MS + p.bonus.protectMs;
     p.hitFlash = 0;
     p.spawnAnim = 0;
     p.input = emptyInput(p.input.skillSeq);
@@ -662,6 +680,8 @@ export class ArenaSim {
     const ranking = this.ranking();
     const top = ranking.length ? ranking[0].score : 0;
     const winnerIds = top > 0 ? ranking.filter((r) => r.score === top).map((r) => r.id) : [];
+    // XP is awarded here, in the match result: nobody can ask for XP from the client.
+    for (const r of ranking) if (!r.bot) r.xp = xpForRound(r.score, winnerIds.includes(r.id));
     this.events.push({ type: "roundEnd", round: this.round, ranking, winnerIds });
   }
 
@@ -687,6 +707,7 @@ export class ArenaSim {
     const ranking = this.ranking();
     const top = ranking.length ? ranking[0].score : 0;
     const winnerIds = top > 0 ? ranking.filter((r) => r.score === top).map((r) => r.id) : [];
+    for (const r of ranking) if (!r.bot) r.xp = xpForMatch(this.rules.mode, outcome, r.score, reason);
     this.events.push({ type: "matchEnd", outcome, reason, ranking, winnerIds });
   }
 
@@ -854,7 +875,7 @@ export class ArenaSim {
         if (inp.draw) {
           if (p.cooldown <= 0) {
             p.drawing = true;
-            const drawMs = def.chargeMs * perkOf(p.perk).draw * (frozen ? 1.6 : 1);
+            const drawMs = def.chargeMs * perkOf(p.perk).draw * p.bonus.draw * (frozen ? 1.6 : 1);
             p.charge = Math.min(1, p.charge + dt / Math.max(80, drawMs));
           }
         } else if (p.drawing) {
@@ -891,7 +912,12 @@ export class ArenaSim {
       p.y = pos.y;
     } else if (!stunned) {
       const speed =
-        PLAYER_SPEED * moveSpeedFor(p.perk) * (p.drawing && isCharge(def) ? DRAW_SLOW : 1) * (frozen ? 0.55 : 1) * (p.swiftIn > 0 ? SWIFT_MULT : 1);
+        PLAYER_SPEED *
+        moveSpeedFor(p.perk) *
+        p.bonus.speed *
+        (p.drawing && isCharge(def) ? DRAW_SLOW : 1) *
+        (frozen ? 0.55 : 1) *
+        (p.swiftIn > 0 ? 1 + (SWIFT_MULT - 1) * p.bonus.pickup : 1);
       const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (mx * speed * dt) / 1000, (my * speed * dt) / 1000);
       p.x = pos.x;
       p.y = pos.y;
@@ -908,7 +934,7 @@ export class ArenaSim {
     p.vx = 0;
     p.vy = 0;
     p.alive = true;
-    p.hp = maxHpForPlayer(p.perk, p.boss);
+    p.hp = this.maxHp(p);
     p.powerIn = 0;
     p.rapidIn = 0;
     p.swiftIn = 0;
@@ -916,7 +942,7 @@ export class ArenaSim {
     p.drawing = false;
     p.cooldown = 0;
     p.respawnIn = 0;
-    p.protectIn = SPAWN_PROTECT_MS;
+    p.protectIn = SPAWN_PROTECT_MS + p.bonus.protectMs;
     p.hitFlash = 0;
     p.spawnAnim = 0;
     p.input = emptyInput(seq);
@@ -991,7 +1017,7 @@ export class ArenaSim {
         victim.y = pos.y;
       }
       if (attacker && !self && opts.lifesteal && opts.lifesteal > 0) {
-        attacker.hp = Math.min(maxHpForPlayer(attacker.perk, attacker.boss), attacker.hp + dmg * opts.lifesteal);
+        attacker.hp = Math.min(this.maxHp(attacker), attacker.hp + dmg * opts.lifesteal);
       }
     }
 
@@ -1000,7 +1026,7 @@ export class ArenaSim {
       victim.drawing = false;
       victim.charge = 0;
       victim.cooldown = 0;
-      victim.respawnIn = respawnMsFor(victim.perk);
+      victim.respawnIn = respawnMsFor(victim.perk) * victim.bonus.respawn;
       victim.shieldHp = 0;
       victim.shieldIn = 0;
       victim.reflectIn = 0;
@@ -1133,7 +1159,7 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const c = clamp(charge, 0, 1);
     const charged = isCharge(def);
-    const power = p.powerIn > 0 ? POWER_MULT : 1;
+    const power = (p.powerIn > 0 ? 1 + (POWER_MULT - 1) * p.bonus.pickup : 1) * p.bonus.damage;
     const dmg = (charged ? lerp(def.minDamage, def.damage, c) : def.damage) * power;
     const speed = def.speed * (charged ? lerp(0.62, 1, c) : 1);
     const range = def.range * (charged ? lerp(0.55, 1, c) : 1) * (charged ? perkOf(p.perk).range : 1);
@@ -1193,7 +1219,7 @@ export class ArenaSim {
         childCount: def.childCount,
       });
     }
-    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? RAPID_MULT : 1);
+    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? 1 - (1 - RAPID_MULT) * p.bonus.pickup : 1) * p.bonus.cooldown;
     this.events.push({
       type: "shot",
       owner: p.id,
@@ -1213,8 +1239,8 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const arc = def.meleeArc;
     const range = def.meleeRange;
-    const power = p.powerIn > 0 ? POWER_MULT : 1;
-    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? RAPID_MULT : 1);
+    const power = (p.powerIn > 0 ? 1 + (POWER_MULT - 1) * p.bonus.pickup : 1) * p.bonus.damage * p.bonus.heavy;
+    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? 1 - (1 - RAPID_MULT) * p.bonus.pickup : 1) * p.bonus.cooldown;
     this.events.push({
       type: "swing",
       owner: p.id,
@@ -1353,6 +1379,7 @@ export class ArenaSim {
   ): void {
     if (!(radius > 0)) return;
     this.events.push({ type: "explode", x, y, radius, color });
+    const blast = this.players.get(ownerId)?.bonus.heavy ?? 1;
     for (const v of this.players.values()) {
       if (!v.alive || !v.connected || v.invulnIn > 0) continue;
       const d = Math.hypot(v.x - x, v.y - y);
@@ -1372,7 +1399,7 @@ export class ArenaSim {
         });
         continue;
       }
-      this.dealDamage(v, ownerId, splash * fall, {
+      this.dealDamage(v, ownerId, splash * fall * blast, {
         fromX: x,
         fromY: y,
         hkx: v.x,
@@ -1763,7 +1790,7 @@ export class ArenaSim {
         break;
       }
       case "shield": {
-        p.shieldHp = sk.shieldHp;
+        p.shieldHp = sk.shieldHp * p.bonus.shieldPower;
         p.shieldIn = sk.shieldMs;
         break;
       }
@@ -1772,7 +1799,7 @@ export class ArenaSim {
         break;
       }
       case "heal": {
-        p.hp = Math.min(maxHpForPlayer(p.perk, p.boss), p.hp + sk.heal);
+        p.hp = Math.min(this.maxHp(p), p.hp + sk.heal * p.bonus.healPower);
         break;
       }
       case "turret": {
@@ -1809,7 +1836,7 @@ export class ArenaSim {
         used = false;
     }
     if (!used) return;
-    p.skillCooldown = sk.cooldownMs;
+    p.skillCooldown = sk.cooldownMs * (sk.key === "dash" ? p.bonus.dashCooldown : 1);
     p.input.skillSeq = seq;
     this.events.push({ type: "skill", id: p.id, skill: p.skill, x: p.x, y: p.y });
   }
@@ -1857,24 +1884,25 @@ export class ArenaSim {
       for (const p of this.players.values()) {
         if (!p.alive || !p.connected || p.eliminated) continue;
         if (Math.hypot(p.x - pk.x, p.y - pk.y) > PLAYER_RADIUS + PICKUP_RADIUS + 4) continue;
+        const buffMs = BUFF_MS * p.bonus.buffMs;
         if (pk.kind === "health") {
-          const full = maxHpForPlayer(p.perk, p.boss);
+          const full = this.maxHp(p);
           if (p.hp >= full - 0.5) continue;
-          p.hp = Math.min(full, p.hp + HEAL_AMOUNT);
+          p.hp = Math.min(full, p.hp + HEAL_AMOUNT * p.bonus.pickup);
         } else {
           switch (pk.buff) {
             case "power":
-              p.powerIn = BUFF_MS;
+              p.powerIn = buffMs;
               break;
             case "rapid":
-              p.rapidIn = BUFF_MS;
+              p.rapidIn = buffMs;
               break;
             case "swift":
-              p.swiftIn = BUFF_MS;
+              p.swiftIn = buffMs;
               break;
             case "guard":
-              p.shieldHp = Math.max(p.shieldHp, GUARD_SHIELD);
-              p.shieldIn = Math.max(p.shieldIn, GUARD_MS);
+              p.shieldHp = Math.max(p.shieldHp, GUARD_SHIELD * p.bonus.pickup);
+              p.shieldIn = Math.max(p.shieldIn, GUARD_MS * p.bonus.buffMs);
               break;
           }
         }
@@ -1901,7 +1929,7 @@ export class ArenaSim {
     const lob = def.gravity > 0;
     const perk = perkOf(bot.perk);
     const reach = melee ? def.meleeRange + PLAYER_RADIUS : def.range * (charge ? perk.range : 1);
-    const maxHp = maxHpForPlayer(bot.perk, bot.boss);
+    const maxHp = this.maxHp(bot);
     const diff = DIFFICULTY[this.rules.difficulty];
 
     b.thinkIn -= dt;

@@ -24,6 +24,7 @@ import {
   type MatchRules,
 } from "../../src/shared/rules";
 import { storyRulesFor } from "../../src/shared/story";
+import { sanitizeNodes } from "../../src/shared/skilltree";
 import { ArenaState, PickupState, PlayerState, ProjectileState, TurretState } from "./ArenaState";
 
 export interface JoinOptions {
@@ -43,6 +44,8 @@ export interface JoinOptions {
   spawnItems?: boolean;
   spawnHealth?: boolean;
   custom?: Record<string, unknown>;
+  /** Spent skill tree nodes (id -> rank). Cleaned on join; read once and fixed for this fighter. */
+  nodes?: Record<string, unknown>;
 }
 
 function cleanName(raw: unknown): string {
@@ -112,7 +115,10 @@ export class ArenaRoom extends Room {
     const perk = wrapPerk(options?.perk);
     const weapon = wrapWeapon(options?.weapon);
     const skill = wrapSkill(options?.skill);
-    this.sim.addHuman(client.sessionId, name, skin, perk, weapon, skill);
+    // Skill tree nodes: cleaned here (ranks clamped, requirements checked, at most 19 points).
+    // They are only read at join; there is no message that can change a fighter's nodes mid-match.
+    const nodes = sanitizeNodes(options?.nodes);
+    this.sim.addHuman(client.sessionId, name, skin, perk, weapon, skill, nodes);
     this.sim.balanceBots();
     this.syncState();
   }

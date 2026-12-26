@@ -26,6 +26,8 @@ export interface JoinExtra {
   pve?: { botCount: number; difficulty: BotDifficulty };
   /** Custom room: full custom settings. */
   custom?: CustomSettings;
+  /** Spent skill tree nodes (id -> rank). Sent with every join; the server cleans them. */
+  nodes?: Record<string, number>;
 }
 
 export interface NetHandlers {
@@ -74,7 +76,7 @@ export class Net {
     extra: JoinExtra = {},
   ): Promise<Room> {
     const mode: GameMode = extra.mode ?? "online";
-    const opts: Record<string, unknown> = { name, skin, perk, weapon, skill, mode };
+    const opts: Record<string, unknown> = { name, skin, perk, weapon, skill, mode, nodes: extra.nodes ?? {} };
     if (mode === "story") opts.stage = extra.stage ?? 0;
     if (mode === "pve") {
       opts.botCount = extra.pve?.botCount;

@@ -1833,7 +1833,8 @@ body.touch #touchHint {
 /* ================= Piece 2: mode select, match setup, match result ================= */
 
 #modeStep.hidden,
-#setupStep.hidden {
+#setupStep.hidden,
+#treeStep.hidden {
   display: none;
 }
 
@@ -2551,7 +2552,8 @@ body.touch #touchHint {
 
 /* Mode and setup steps fill the title column on every width (the title column centers its children). */
 #modeStep,
-#setupStep {
+#setupStep,
+#treeStep {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -2566,5 +2568,482 @@ body.touch #skillBtn {
 @media (max-height: 560px) {
   body.touch #skillBtn {
     bottom: 190px;
+  }
+}
+
+
+/* ================= Piece 3: progression, save bar, skill tree, XP blocks ================= */
+
+.save-bar {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(22, 58, 82, 0.62);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 16px;
+  padding: 8px 12px 9px;
+  margin: 0 0 8px;
+  color: #fff6dc;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sb-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-level {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sb-level b {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.sb-level span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 246, 220, 0.82);
+}
+
+.sb-pts {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(255, 246, 220, 0.72);
+  text-align: right;
+}
+
+.sb-pts.has {
+  color: #ffe066;
+}
+
+.xpbar {
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(9, 26, 40, 0.6);
+  border: 2px solid rgba(9, 26, 40, 0.75);
+  overflow: hidden;
+}
+
+.xpbar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe87a, #ffb93d);
+  transition: width 0.3s ease;
+}
+
+.sb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sb-row .pill-btn {
+  font-size: 12px;
+  padding: 5px 12px;
+  min-height: 38px;
+}
+
+.pill-btn.danger {
+  color: #ffd9d2;
+  border-color: rgba(255, 150, 130, 0.55);
+}
+
+.pill-btn.danger.armed {
+  background: #c0392b;
+  border-color: #ffb4a8;
+  color: #fff;
+}
+
+.pill-btn.glow {
+  background: #ffd34e;
+  color: #18384f;
+  border-color: #ffe9a8;
+}
+
+.pill-btn.glow:hover {
+  background: #ffe066;
+}
+
+.sb-stats {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 246, 220, 0.8);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Skill tree step (uses the paper panel, so ink text) */
+.tree-panel {
+  padding: 12px 14px 14px;
+  gap: 8px;
+}
+
+.tree-points {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #fff1d0;
+  border-radius: 12px;
+  padding: 7px 10px 8px;
+  color: #18384f;
+}
+
+.tree-points .sb-top b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.tree-points .sb-top b.has {
+  color: #b4530a;
+}
+
+.tree-points .sb-top span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.tree-points .xpbar {
+  background: #e7d6ae;
+  border-color: rgba(24, 56, 79, 0.55);
+}
+
+.tree-branches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.branch {
+  background: #fff6e2;
+  border: 2px solid rgba(24, 56, 79, 0.16);
+  border-left: 6px solid var(--bc);
+  border-radius: 14px;
+  padding: 7px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.branch-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.branch-head b {
+  font-size: 14px;
+  font-weight: 800;
+  color: #18384f;
+}
+
+.branch-blurb {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  flex: 1 1 100px;
+  min-width: 0;
+}
+
+.branch-pts {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #18384f;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  font-family: inherit;
+  color: #18384f;
+  background: #fffdf5;
+  border: 2.5px solid rgba(24, 56, 79, 0.28);
+  border-radius: 12px;
+  padding: 6px 8px;
+  min-height: 52px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.node.afford {
+  border-color: #18384f;
+  background: #fff;
+  box-shadow: 0 2px 0 #18384f;
+}
+
+.node.afford:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.node.maxed {
+  background: #dff3d2;
+  border-color: #5fa83a;
+}
+
+.node.locked {
+  background: #f3ecdc;
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.n-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.n-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.n-name {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.n-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.n-pips i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e4d6b8;
+  border: 1.5px solid rgba(24, 56, 79, 0.4);
+  display: block;
+}
+
+.n-pips i.on {
+  background: var(--nc);
+  border-color: #18384f;
+}
+
+.n-effect {
+  font-size: 12px;
+  font-weight: 800;
+  color: #18384f;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.n-effect::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nc);
+  border: 1.5px solid #18384f;
+}
+
+.n-what {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  line-height: 1.25;
+}
+
+.n-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+  max-width: 42%;
+  text-align: right;
+}
+
+.n-rank {
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.n-state {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.2;
+}
+
+.node.afford .n-state {
+  color: #b4530a;
+}
+
+.node.maxed .n-state {
+  color: #3f7a22;
+}
+
+.tree-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tree-foot .opt-note {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+}
+
+.tree-foot .pill-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  color: #18384f;
+  background: #fff6e2;
+  border-color: rgba(24, 56, 79, 0.4);
+}
+
+.tree-foot .pill-btn.danger {
+  color: #b02a1c;
+  background: #ffe6e1;
+  border-color: rgba(176, 42, 28, 0.55);
+}
+
+.tree-foot .pill-btn.danger.armed {
+  background: #c0392b;
+  border-color: #7e1d12;
+  color: #fff;
+}
+
+/* XP + level block on the round end and match end cards */
+.end-xp {
+  margin: 8px 0 10px;
+  padding: 8px 10px 9px;
+  border-radius: 14px;
+  background: rgba(22, 58, 82, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+}
+
+.end-xp.hidden {
+  display: none;
+}
+
+.end-xp.up {
+  background: #ffe9a8;
+  box-shadow: 0 0 0 2.5px #18384f inset;
+}
+
+.end-xp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.xp-gain {
+  font-size: 17px;
+  font-weight: 800;
+  color: #18384f;
+}
+
+.xp-level {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #18384f;
+}
+
+.end-xp .xpbar {
+  height: 12px;
+  background: #e7d6ae;
+  border-color: rgba(24, 56, 79, 0.55);
+}
+
+.end-xp-mid {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.end-xp-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  line-height: 1.3;
+}
+
+.end-xp-note b {
+  color: #18384f;
+}
+
+.end-xp.up .end-xp-note b {
+  color: #b4530a;
+}
+
+@media (max-width: 460px) {
+  .save-bar {
+    padding: 7px 10px 8px;
+  }
+  .sb-level b {
+    font-size: 16px;
+  }
+  .sb-row .pill-btn {
+    min-height: 42px;
+    flex: 1 1 auto;
+  }
+  .sb-stats {
+    flex-basis: 100%;
+    order: 3;
+    text-align: left;
+    white-space: normal;
+  }
+  .node {
+    min-height: 58px;
+    padding: 8px 9px;
+  }
+  .n-what {
+    font-size: 11.5px;
+  }
+  .tree-foot {
+    flex-wrap: wrap;
+  }
+  .tree-foot .opt-note {
+    flex-basis: 100%;
+  }
+  .tree-foot .pill-btn {
+    width: 100%;
+    min-height: 46px;
   }
 }

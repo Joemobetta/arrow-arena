@@ -119,6 +119,68 @@ The server sets the rules for every room from the room type and the options of t
 - A client that joins a custom room that is already running cannot change its rules: join options are only read when the room is created, and there is no rule-change message. Story and PvE rooms refuse a second player.
 - Every rule (timer, lives, spawns, bots, difficulty, story goal, boss weapon, stage name) lives in the shared `MatchRules` object inside `ArenaSim`, so the simulation, the synced room state (`mode`, `rulesText`, `timerInfinite`, `stageName`, `goalText`, `pickups`), the HUD and the tests all read the same source.
 
+## Progression: XP, levels, skill tree and save (piece 3)
+
+Every fighter earns XP in every mode that has bots or real players. XP is awarded on the server, inside the match result itself (`endRound` and `finishMatch` in `src/shared/sim.ts`), and rides on the player's row of the result payload (`xp`); bot rows are always 0. The client never asks for XP or levels.
+
+| You earn XP for | XP |
+| --- | --- |
+| Each knockout (Online round, or a finished Story, PvE or Custom match) | 10 |
+| Finishing an Online round | 20, plus 10 for topping the board |
+| Finishing a Story, PvE or Custom match | 20 |
+| Winning a Story stage | 40 more (on top of the finish award and the knockout XP) |
+| Beating the boss stage (Stage 5) | 20 more |
+
+- **20 levels, each one a bit longer.** XP to go from level `L` to `L + 1` is `round(40 * 1.22^(L-1))`: level 2 at 40 XP, level 3 at 49 more, level 4 at 60 more, and so on to 1,435 for level 20 (7,770 XP in total). The curve and the awards live in `src/shared/progress.ts`.
+- **Quick at the start.** One Online round with two knockouts (40 XP) reaches level 2, and so do two finished matches with no knockouts. Each level gives **1 skill point** (19 points at level 20).
+- **End screens.** The Online round-end card and the Story / PvE / Custom match-end card show a block with `+N XP`, your level, a short XP bar, the XP left for the next level, and on a level up a gold "LEVEL UP! You got N skill points" line. (The `+N XP` already includes the Fast Learner node bonus.)
+- **Menu save bar.** A card at the top of the mode select shows level, XP and the short bar, unspent skill points (gold and the Skill tree button glows when you have points), a small stats line (`KO · Wins · Best stage`), the **Skill tree** button and **Reset progress**.
+
+### Skill tree
+
+Four short branches, 14 nodes, 3 to 5 nodes each. A node that "Needs" another node first shows the requirement and stays locked until it is met; some need 2 points in that branch (`Quick Recovery` needs Light Feet 2, `Sturdy Bubble` needs Thick Skin 2). Every card shows the effect numbers, a plain line of what it does, rank pips and `rank / max`.
+
+| Branch | Node | Needs | Max | Effect per rank |
+| --- | --- | --- | --- | --- |
+| **Offense** | Sharpened Tips | - | 3 | +6% damage (shots and swings) |
+| | Quick Hands | Sharpened Tips 1 | 2 | -7% attack cooldown |
+| | Steady Draw | Quick Hands 1 | 2 | -12% charge draw time |
+| | Heavy Hitter | Steady Draw 1 | 2 | +12% melee and explosion damage |
+| **Mobility** | Light Feet | - | 3 | +5% move speed |
+| | Swift Dash | Light Feet 1 | 2 | -12% Dash cooldown (other skills unchanged) |
+| | Quick Recovery | Light Feet 2 | 2 | -12% respawn time |
+| | Ready Guard | Quick Recovery 1 | 2 | +0.4 s spawn protection |
+| **Survivability** | Thick Skin | - | 3 | +8 max HP |
+| | Better Mend | Thick Skin 1 | 2 | +15% Mend healing |
+| | Sturdy Bubble | Thick Skin 2 | 2 | +12% Bubble Shield points |
+| **Utility** | Strong Pick-ups | - | 2 | +10% pick-up strength (power, rapid, swift, Guard Bubble shield, health packs) |
+| | Long Buffs | Strong Pick-ups 1 | 2 | +15% buff time (including the Guard Bubble) |
+| | Fast Learner | Strong Pick-ups 1 | 2 | +10% XP gain |
+
+- **Real match numbers on the server.** The spent nodes are sent with the join request in every mode (`JoinExtra.nodes` -> `JoinOptions.nodes`). `ArenaRoom.onJoin` cleans them with `sanitizeNodes` (ranks clamped to each node maximum, unmet requirements dropped, unknown nodes dropped, at most 19 points) and gives them to the fighter once, at join. `ArenaSim` turns them into `SkillBonuses` (`skillBonusesFor`) and reads those numbers in movement, weapon cooldown and draw time, shot / swing / blast damage, Dash cooldown, respawn time, spawn protection, max HP, Mend, Bubble Shield, pick-ups and buff timers.
+- **Bots keep their baseline.** Bots never get nodes: their `nodes` are `{}` and their `bonus` equals `EMPTY_BONUS`. The balance runner and the 78 existing tests run with no nodes, so nothing about the default simulation changed.
+- **Perks stay separate.** The 6 perks work exactly as before; a perk and the skill tree both apply (for example Swift + Light Feet stack speed).
+- **No mid-match changes.** There is no message that sets nodes, points, levels or XP. The server cleans the join options once; a client that sends an unknown message type (such as `nodes` or `xp`) is disconnected by Colyseus and no fighter number changes. XP is only ever computed by the server from the result rows.
+- **Skill tree UI.** Open it with **Skill tree** on the menu: header with level, XP bar and points to spend, four coloured branch blocks with large tap targets (about 287 x 67 px on a 390 px phone), locked / "Tap to add +1" / "Maxed" / "No points left" states, and **Reset points** (two taps: "Tap again to refund", disarms after 3.5 s). Back with **‹ Menu**.
+
+### Save and continue
+
+- One `localStorage` record, key `arrow-arena-save`, holds `{ v, xp, level, points, nodes, unlockedPerks, storyCleared, stats: { knockouts, wins, matches, bestStage } }`. It is written on every change (XP award, node spent, points or progress reset) and survives a reload and a browser restart. It is read and cleaned on load (`sanitizeProgress`): level and points are always recomputed from XP and spent nodes, so an edited save cannot hold free points or a level it did not earn.
+- A piece 2 story save (`arrow-arena-story`) is migrated once into the new record; a broken save starts fresh.
+- **Reset progress** sits on the menu save bar behind a two-tap confirm ("Tap again to reset ALL", disarms after 3.5 s) and wipes XP, level, points, nodes, story progress and stats back to a new player.
+- `Wins` counts Online rounds won (top score) plus Story, PvE and Custom match wins; `Best stage` is the highest cleared story stage number.
+
+![Menu with the save bar on desktop](docs/screenshots/p3-menu.webp)
+![Skill tree on desktop](docs/screenshots/p3-tree-desktop.webp)
+
+| ![XP and level on the match end card](docs/screenshots/p3-levelup.webp) | ![Thick Skin 1 raises max HP to 108 in a real match](docs/screenshots/p3-match-hp.webp) |
+| --- | --- |
+
+### Phone (390 x 844 portrait, touch controls)
+
+| ![Save bar on a phone](docs/screenshots/p3-phone-menu.webp) | ![Skill tree top on a phone](docs/screenshots/p3-phone-tree.webp) | ![Skill tree lower branches on a phone](docs/screenshots/p3-phone-tree-lower.webp) | ![Match on a phone with the MEND skill cooling down](docs/screenshots/p3-phone-match-skill.webp) |
+| --- | --- | --- | --- |
+
 ## Loadout: weapon, skill and perk
 
 Before you press PLAY, pick a **weapon**, a **skill** and a **perk**. The title screen has three pickers with cards that show real stats and plain words:
@@ -358,6 +420,8 @@ src/shared/      game rules shared by client and server (no Colyseus, no DOM)
   story.ts       the 5 story stages: names, intros, goals, timers, lives, bot weapons and the boss
   skills.ts      the 5 active skills: blurbs, cooldowns and the numbers they use
   perks.ts       the 6 perks: names, blurbs, colours and the small stat changes they make
+  skilltree.ts   the skill tree: 4 branches, 14 nodes, requirements, sanitizeNodes, skillBonusesFor
+  progress.ts    XP curve, awards, levels, skill points, the Progress record and its cleaning
   map.ts         arena layout: stone blocks, rocks, bushes, spawn points
   physics.ts     circle vs. walls, raycast, line of sight
   sim.ts         ArenaSim: the authoritative game simulation (humans, bots, shots, melee, explosions, skills, statuses, turrets, pick-ups and buffs, stock lives, story goals, mode end, rounds, scores)
@@ -367,7 +431,8 @@ server/
   rooms/ArenaRoom.ts   Colyseus room: per-room rules (rulesForRoom), join, leave, reconnect, 60 Hz tick, 20 Hz state sync, events
   rooms/ArenaState.ts  synced schema: ArenaState (mode, rulesText, timerInfinite, stageName, goalText, result), PlayerState (weapon, skill, shield, lives, eliminated, boss, buffs), ProjectileState, TurretState, PickupState
 src/             browser client (TypeScript + HTML canvas)
-  main.ts        mode select, setup step with per-mode options, name / archer / weapon / skill / perk pickers, story progress save, join flow, replay
+  main.ts        mode select, setup step with per-mode options, save bar, skill tree screen, name / archer / weapon / skill / perk pickers, join flow (with nodes), XP award handling, replay
+  save.ts        localStorage save (arrow-arena-save), legacy story save migration, reset
   game.ts        game loop, input to server, own-player prediction, smoothing, HUD, rules line, lives hearts, boss and pick-up drawing, skill button, effects, match end screens
   net.ts         thin Colyseus SDK wrapper (join or create per mode, reconnection, events: pickups, match end)
   input.ts       keyboard, mouse and touch controls (move, attack, skill)
@@ -378,7 +443,7 @@ src/             browser client (TypeScript + HTML canvas)
   style.css      mode cards, setup options (sliders, segmented buttons, toggles, stage cards), HUD, pick-ups, match end and overlay styles (desktop and phone)
 scripts/
   balance.ts     balance runner: bot mirror rounds and class race rounds across all 44 weapons
-src/shared/ is imported by both sides; tests/ holds Vitest tests for the simulation, weapons, modes and rooms, room server and balance
+src/shared/ is imported by both sides; tests/ holds Vitest tests for the simulation, weapons, modes and rooms, progression, skill tree and save, room server and balance
 docs/            research notes and screenshots
 ```
 
@@ -411,10 +476,12 @@ npm run typecheck
 - `tests/weapons.test.ts` (19 tests): weapon table rules (44 weapons, 10 classes, unique keys, valid damage and cooldown), every weapon deals damage in a bot round, and one test for each mechanic: pierce, twin fan, wall bounce, lobbed fuse, sticky, cluster children, splash with capped self-damage, chain lightning, burn damage over time, freeze slow, stun, knockback, lifesteal, boomerang return, melee swing arc and reach. Skill tests: dash (speed, i-frames, cooldown), shield soak, reflect sends a shot back, mend heal, sentry turret shoots, cooldown blocks reuse. Bot loadout test: bots get a rotating mix of weapons, skills and perks and trigger skills.
 - `tests/room.test.ts` (8 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires a shot and the hit/score flow works, a client that leaves is replaced by a bot, the room keeps the weapon, skill and perk a player picked, cleans bad values, and gives bots a mix. New: a client with a gun fires while holding attack, and a skill press triggers on the server and starts the cooldown.
 - `tests/modes.test.ts` (23 tests): custom settings cleaning and clamping, timer words and rules text, custom timer end (win, lose, infinite never ends, online still repeats rounds), stock lives (lose one life and respawn, out at zero and spectate, match ends with one fighter left, killing the last bot wins), spawns off (no pick-ups for 40 s), items on a timer with open spots and a cap of 3, health on a timer only when on, each buff (power, rapid, swift, guard) with its numbers, health heal of 35 and skip at full HP, pick-up expiry, fixed bot count vs. auto-fill, difficulty table and Hard bots out-hitting Easy bots, PvE timer win/lose, and the story flow: five stages, knockout win and time loss, survive win and loss, boss HP/one life/boss win, side bots, no respawn for the boss and a boss-stage time loss.
-- `tests/rooms-modes.test.ts` (5 tests): real Colyseus rooms for each mode: a custom room with infinite time, stock lives, fixed bots and items on drops an item and never health; a joiner with different settings cannot change the rules; a custom room with both spawn toggles off and a 1 minute timer drops nothing for 5.6 s; a PvE room uses the picked bot count and difficulty, spawns on, refuses a second player and clamps 99 bots to 6; story rooms give stage 2 its survive goal and the last stage a 300 HP Captain Crag with 3 lives for the hero; the online room still uses the online rules.
+- `tests/rooms-modes.test.ts` (6 tests): real Colyseus rooms for each mode: a custom room with infinite time, stock lives, fixed bots and items on drops an item and never health; a joiner with different settings cannot change the rules; a custom room with both spawn toggles off and a 1 minute timer drops nothing for 5.6 s; a PvE room uses the picked bot count and difficulty, spawns on, refuses a second player and clamps 99 bots to 6; story rooms give stage 2 its survive goal and the last stage a 300 HP Captain Crag with 3 lives for the hero; the online room still uses the online rules. New: skill tree nodes are sent at join, cleaned by the server (Thick Skin 2 gives +16 HP; a joining Thick Skin 9 clamps to 3 and an unmet Quick Hands is dropped), and a client that sends a `nodes` message mid-match is dropped without changing anything.
 - `tests/balance.test.ts` (1 test): 2 rounds per weapon across all 44 weapons; every weapon does more than 80 damage and at least 0.2 knockouts per bot-round, and lands within 0.6x to 1.45x of its class damage mean.
 
-Last run on the build machine: 6 test files, 78 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band (the default simulation used for balance is unchanged: no spawns, Normal bots, 2 minute rounds).
+- `tests/progress.test.ts` (28 tests): the XP curve (20 levels, 40 XP for level 2, every level longer than the last, top level and XP inside a level), XP awards (two knockouts in a round reach level 2, every mode pays for a finish, a story win pays 40 more, the boss 20 more), one skill point per level and 19 at level 20, the skill tree definition rules (4 branches, 3 to 5 nodes, 14 nodes, prerequisites point backwards in the same branch, requirements of 1 and 2 points), `sanitizeNodes` (clamping, prerequisites, unknown nodes, the 19 point cap, a list of ids) and `canBuyNode`, Fast Learner's XP multiplier, `resetSpentNodes`, cleaning a tampered save, stats and story stages, the save round trip in `localStorage` (save, reload, keep level, points and nodes, reset points, reset progress, legacy story migration, broken save), one node per branch changing the right simulation number (Sharpened Tips 13 -> 14.56 damage, Quick Hands 230 -> 197.8 ms cooldown, Steady Draw full draw in 700 ms instead of 850, Heavy Hitter melee 9 -> 9 * 1.06 * 1.24 and more blast damage, Light Feet +10% distance, Swift Dash 4500 -> 3420 ms while Bubble Shield stays 12000, Quick Recovery respawn 3500 -> 2660 ms, Ready Guard 1600 -> 2400 ms protection, Thick Skin +16 max HP and health pack cap, Better Mend 45 -> 58.5 HP, Sturdy Bubble 60 -> 74.4, Strong Pick-ups power 13 -> 18.46 damage / heal 35 -> 42 / Guard Bubble 40 -> 48, Long Buffs +30% buff time, Fast Learner XP 20 -> 24), bots keeping their baseline (`EMPTY_BONUS`, no nodes, perk HP), a levelled human (Sharpened Tips 3 + Thick Skin 3: 124 HP, +18% damage) fighting a level 1 Easy bot (its perk HP, no bonus; first hit 15.34 vs 13) and knocking it out first, and XP on the human result rows for an Online round end and a finished Custom match.
+
+Last run on the build machine: 7 test files, 107 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band (the default simulation used for balance is unchanged: no spawns, Normal bots, 2 minute rounds).
 
 ### What was checked in a real browser
 
@@ -439,6 +506,21 @@ Checked in the same way, in the running game on this build (local server, Chromi
 - **Phone size (390 x 844 portrait, touch controls on):** mode cards in 2 x 2; custom setup fits the width (no element past the screen edge, sliders 295 px, segmented buttons 145 / 94 px); story stage list fits; in a custom match the rules line wraps in two lines and stays clear of the minimap and leaderboard, the perk and weapon chips sit below it, the touch hint below them, three hearts show in the vitals bar, and the SKILL button was raised so it no longer overlaps the lives chip. PvE and Story also started at this size.
 - **Piece 1 regression:** all four mode pickers still show 44 weapons, 5 skills and 6 perks; the SKILL button and the touch hint are unchanged; desktop and phone layouts of the loadout pickers are intact.
 - Two layout bugs found and fixed during these checks: the setup panel widened to 700 px on a 390 px phone (the step wrappers now fill the title column), and on touch the SKILL button overlapped the new lives chip (it now sits higher). The desktop key hint also moved above the vitals bar.
+
+### Piece 3 browser checks (progression, skill tree, save)
+
+Checked in the running game on this build (local server, Chromium browser, real server events and real clicks):
+
+- **Earn a level in real matches (desktop 1280 x 800):** Custom with 1 minute, no bots, no spawns and the Quick Draw perk. First real match ended on the clock: the Match over card showed `+20 XP`, `Level 1`, `20 / 40 XP to level 2` and the bar at 50%; the save became `xp: 20`. PLAY AGAIN started a second real match; at the end the card showed `+20 XP`, `Level 2`, `0 / 49 XP to level 3` and "LEVEL UP! You got 1 skill point. Spend it in the Skill tree on the menu." in the gold block; the save became `xp: 40, level: 2, points: 1`.
+- **Menu save bar:** after MENU it read `Level 2`, `0 / 49 XP to level 3`, `1 skill point to spend` (gold) and the Skill tree button glowed.
+- **Skill tree (desktop):** opened with the header "1 skill point to spend / Level 2", 14 nodes in 4 branches, 63 px rows; locked nodes showed "Needs Sharpened Tips 1" and so on. Tapping Thick Skin spent the point: `1 / 3`, `No points left`, points to spend 0, the survival branch read `1 pt here`, the save held `nodes: { tough: 1 }`. Tapping a locked node (Heavy Hitter) changed nothing.
+- **Number changes in a real match:** with Thick Skin 1 and Quick Draw, a new Custom match showed the server-synced HP of **108** (100 + 8) and the HUD HP bar read 108. Before the node it was 100.
+- **Reload:** page reload on the menu kept `Level 2`, 40 XP, `nodes: { tough: 1 }`, matches 2 and the stats line; reopening the tree still showed Thick Skin `1 / 3` and `1 pt here`. No sideways scroll.
+- **Reset points (two taps):** one tap changed the button to "Tap again to refund" and reset nothing; the second tap refunded to `points: 1, nodes: {}`, the tree showed `0 / 3` and "Tap to add +1", and a reload kept the refund.
+- **Reset progress (two taps):** one tap changed the button to "Tap again to reset ALL" and reset nothing; after 4 s it disarmed back to "Reset progress". Two taps reset to `xp: 0, level: 1, points: 0, nodes: {}, stats` all 0; the save bar read `Level 1`, `0 / 40 XP to level 2`, "No skill points to spend", `KO 0 · Wins 0 · Best stage -`; a reload stayed fresh.
+- **Phone size (390 x 844, touch controls on):** save bar fits (362 px wide, both buttons 42 px tall, stats wrap to their own line), no horizontal overflow (`scrollWidth` 390); the skill tree is one column with 287 x 67 px node cards, 14 nodes, "Tap to add +1" / "Needs ..." states, and a 46 px full-width Reset points button. Tapping Sharpened Tips took it to `2 / 3` and unlocked Quick Hands. A Custom match on the phone showed the touch stick, HOLD TO ATTACK, the 80 x 80 MEND button, HUD and hint inside the screen; a touch `pointerdown` on MEND started the cooldown (`cooling`, 15 s). Online joined 1 human + 5 bots (2:00, items and health on) with the MEND button and touch controls.
+- **Piece 2 regression:** all four mode cards open their setup on the phone (Story, Online, PvE, Custom) with 5 skill cards and 6 perk cards, the save bar stays in sync when switching steps, and the 44 weapons, custom rules, story stages, phone controls and SKILL button work as before.
+- Noted while testing: Colyseus disconnects a client that sends a message type the room does not handle (for example `nodes` mid-match) and the room continues unchanged.
 
 ### What was not checked in a real browser
 
@@ -473,6 +555,10 @@ Checked in the same way, in the running game on this build (local server, Chromi
 | Boss | Captain Crag: 300 HP (3x), bazooka, 1 life |
 | Room size | Up to 8 humans; bots fill to 6 total (at least 4, at most 6 bots) |
 | Reconnect window | 12 s |
+| XP | 10 per knockout, 20 per finished round or match, +10 for topping an Online round, +40 for a story win, +20 for a boss win |
+| Levels | 20; XP to next = round(40 x 1.22^(level-1)); 1 skill point per level (19 total) |
+| Skill tree | 4 branches, 14 nodes, max rank 2 or 3; Thick Skin +8 HP, Sharpened Tips +6% damage, Light Feet +5% speed per rank (see the table above) |
+| Save | `localStorage` key `arrow-arena-save`; resets need two taps (disarm after 3.5 s) |
 
 ## Art and audio
 
@@ -487,7 +573,7 @@ We looked at a few existing arrow .io games before building (Arrow.io, Archers.i
 
 ## What to add next
 
-1. **Progression (piece 3 of the plan)**: level up, a skill tree and a fuller save that carries progress across visits and modes. Piece 2 already ships the modes, custom rules, story stages, browser story save, pick-ups and bot difficulty; piece 3 adds levels and the skill tree.
+1. **Maps and more power-ups (piece 4 of the plan)**: new arenas and more pick-up types. Pieces 1 to 3 already ship the weapons, skills, perks, modes, custom rules, story stages, progression, skill tree and save.
 2. **More arenas**: a beach with palm cover, a night harbor with lanterns, a windy cliff with jump pads.
 3. **Team mode** (3v3) and first-to-N-knockout matches; custom matches now cover the old "time limited" score-hunt idea.
 4. **Ranked or daily leaderboard**: a small server-side board of the best knockout counts per day. No login needed: keep the name on the device.

@@ -46,6 +46,18 @@
 
         <!-- Step 1: mode select -->
         <div id="modeStep">
+          <div class="save-bar" id="saveBar" aria-label="Your saved progress">
+            <div class="sb-top">
+              <div class="sb-level"><b id="sbLevel">Level 1</b><span id="sbXpText">0 / 40 XP</span></div>
+              <div class="sb-pts" id="sbPoints">0 skill points</div>
+            </div>
+            <div class="xpbar" role="progressbar" aria-label="XP to next level"><i id="sbXpFill"></i></div>
+            <div class="sb-row">
+              <button id="treeBtn" class="pill-btn" type="button">Skill tree</button>
+              <span class="sb-stats" id="sbStats">KO 0 · Wins 0 · Best stage -</span>
+              <button id="resetBtn" class="pill-btn danger" type="button">Reset progress</button>
+            </div>
+          </div>
           <div class="panel mode-panel">
             <div class="mode-title">Choose a mode</div>
             <div id="modeGrid" class="mode-grid" role="group" aria-label="Game mode">
@@ -93,6 +105,26 @@
             <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
           </div>
           <p class="foot">44 weapons · 5 skills · 6 perks · story, online, PvE and custom · no login needed</p>
+        </div>
+
+        <!-- Skill tree: spend the skill points from your levels -->
+        <div id="treeStep" class="hidden">
+          <div class="panel tree-panel">
+            <div class="setup-bar">
+              <button id="treeBackBtn" class="back-btn" type="button">‹ Menu</button>
+              <div class="setup-head"><b>Skill tree</b><span>Each level gives 1 skill point. Nodes change your real match numbers.</span></div>
+            </div>
+            <div class="tree-points">
+              <div class="sb-top"><b id="treePts">0 skill points to spend</b><span id="treeXpText">0 / 40 XP</span></div>
+              <div class="xpbar" aria-hidden="true"><i id="treeXpFill"></i></div>
+            </div>
+            <div id="treeBranches" class="tree-branches"></div>
+            <div class="tree-foot">
+              <span class="opt-note" id="treeNote">Tap a node to spend a point. Perks and the skill tree both apply.</span>
+              <button id="resetPointsBtn" class="pill-btn danger" type="button">Reset points</button>
+            </div>
+          </div>
+          <p class="foot">Level up in any mode: knockouts, finished matches and story wins give XP</p>
         </div>
 
         <!-- Step 2: mode setup + loadout -->
@@ -217,6 +249,7 @@
         <h2 id="reTitle">Round over!</h2>
         <p id="reSub"></p>
         <ol id="reList"></ol>
+        <div id="reXp" class="end-xp hidden"></div>
         <div class="next">Next round starts in <b id="reNext">8</b>s</div>
       </div>
     </div>
@@ -227,6 +260,7 @@
         <h2 id="meTitle">Stage cleared!</h2>
         <p id="meSub"></p>
         <ol id="meList"></ol>
+        <div id="meXp" class="end-xp hidden"></div>
         <div id="meBtns" class="me-btns"></div>
       </div>
     </div>

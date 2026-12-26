@@ -1,7 +1,8 @@
 // Entry point: title screen, mode select, mode setup, loadout pickers, join flow and reconnect overlay.
 import "./style.css";
 import { Sfx } from "./audio";
-import { Game, type MatchEndInfo, type ReplayKind } from "./game";
+import { Game, type ReplayKind } from "./game";
+import { clearProgress as clearSavedProgress, loadProgress, saveProgress } from "./save";
 import { TOUCH_MODE_KEY } from "./input";
 import type { JoinExtra, NetStatus } from "./net";
 import { drawArcher } from "./render/character";
@@ -31,6 +32,29 @@ import {
   type PveSettings,
 } from "./shared/rules";
 import { SKILLS, SKILL_COUNT, skillOf, wrapSkill } from "./shared/skills";
+import {
+  addStats,
+  addXp,
+  freshProgress,
+  markStageCleared as markStageInProgress,
+  resetSpentNodes,
+  sanitizeProgress,
+  xpGain,
+  xpProgress,
+  type AwardInfo,
+  type Progress,
+  type XpSummary,
+} from "./shared/progress";
+import {
+  BRANCHES,
+  SKILL_NODES,
+  branchNodes,
+  canBuyNode,
+  nodeRank,
+  requirementMet,
+  skillBonusesFor,
+  spentInBranch,
+} from "./shared/skilltree";
 import { STAGES, STORY_COUNT } from "./shared/story";
 import {
   WEAPONS,
@@ -50,7 +74,6 @@ const SKIN_KEY = "arrow-arena-skin";
 const PERK_KEY = "arrow-arena-perk";
 const WEAPON_KEY = "arrow-arena-weapon";
 const SKILL_KEY = "arrow-arena-skill";
-const STORY_KEY = "arrow-arena-story";
 const CUSTOM_KEY = "arrow-arena-custom";
 const PVE_KEY = "arrow-arena-pve";
 
@@ -99,6 +122,21 @@ const weaponTabs = el("weaponTabs");
 const weaponGrid = el("weaponGrid");
 const weaponBlurb = el("weaponBlurb");
 const weaponCount = el("weaponCount");
+// Progression: save bar on the menu and the skill tree step
+const treeStep = el("treeStep");
+const sbLevel = el("sbLevel");
+const sbXpText = el("sbXpText");
+const sbXpFill = el<HTMLElement>("sbXpFill");
+const sbPoints = el("sbPoints");
+const sbStats = el("sbStats");
+const treeBtn = el<HTMLButtonElement>("treeBtn");
+const resetBtn = el<HTMLButtonElement>("resetBtn");
+const treeBackBtn = el<HTMLButtonElement>("treeBackBtn");
+const treePts = el("treePts");
+const treeXpText = el("treeXpText");
+const treeXpFill = el<HTMLElement>("treeXpFill");
+const treeBranches = el("treeBranches");
+const resetPointsBtn = el<HTMLButtonElement>("resetPointsBtn");
 
 let game: Game | null = null;
 let joining = false;
@@ -113,6 +151,7 @@ let preferredTouch = false;
 let mode: GameMode = "online";
 let selectedStage = 0;
 let storyCleared: string[] = [];
+let progress: Progress = freshProgress();
 let custom: CustomSettings = { ...DEFAULT_CUSTOM };
 let customStock = false;
 let customStockLives = 3;
@@ -182,17 +221,7 @@ function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
-// ------------------------------------------------------------- story progress
-
-function loadStory(): string[] {
-  const data = loadJson<{ cleared?: unknown }>(STORY_KEY);
-  const list = Array.isArray(data?.cleared) ? data!.cleared.filter((x): x is string => typeof x === "string") : [];
-  return list.filter((id) => STAGES.some((s) => s.id === id));
-}
-
-function saveStory(): void {
-  store(STORY_KEY, JSON.stringify({ cleared: storyCleared }));
-}
+// ------------------------------------------------------- story + progression
 
 function stageCleared(i: number): boolean {
   return storyCleared.includes(STAGES[i].id);
@@ -202,18 +231,131 @@ function stageUnlocked(i: number): boolean {
   return i === 0 || stageCleared(i - 1);
 }
 
-function markStageCleared(info: MatchEndInfo): void {
-  if (info.mode !== "story" || info.outcome !== "win") return;
-  const st = STAGES[info.stageIndex];
-  if (!st || storyCleared.includes(st.id)) return;
-  storyCleared.push(st.id);
-  saveStory();
-  refreshStoryProgress();
-  if (mode === "story") buildModeOptions();
-}
-
 function refreshStoryProgress(): void {
   storyProgressEl.textContent = `${storyCleared.length} / ${STORY_COUNT} stages cleared`;
+}
+
+/** XP bar width in percent for the current level. */
+function xpBarPct(): number {
+  const info = xpProgress(progress.xp);
+  if (info.maxed) return 100;
+  return info.need > 0 ? clamp((info.into / info.need) * 100, 0, 100) : 0;
+}
+
+/** Refresh the menu save bar (and the skill tree header when it is open). */
+function refreshSaveBar(): void {
+  const info = xpProgress(progress.xp);
+  const pct = xpBarPct();
+  sbLevel.textContent = `Level ${info.level}`;
+  sbXpText.textContent = info.maxed ? "Top level reached" : `${info.into} / ${info.need} XP to level ${info.level + 1}`;
+  sbXpFill.style.width = `${pct.toFixed(1)}%`;
+  const pts = progress.points;
+  sbPoints.textContent = pts > 0 ? `${pts} skill ${plural(pts, "point", "points")} to spend` : "No skill points to spend";
+  sbPoints.classList.toggle("has", pts > 0);
+  treeBtn.classList.toggle("glow", pts > 0);
+  const st = progress.stats;
+  sbStats.textContent = `KO ${st.knockouts} · Wins ${st.wins} · Best stage ${st.bestStage > 0 ? st.bestStage : "-"}`;
+  treePts.textContent = pts > 0 ? `${pts} skill ${plural(pts, "point", "points")} to spend` : "No skill points to spend";
+  treePts.classList.toggle("has", pts > 0);
+  treeXpText.textContent = info.maxed ? `Level ${info.level} (max)` : `Level ${info.level} · ${info.into} / ${info.need} XP`;
+  treeXpFill.style.width = `${pct.toFixed(1)}%`;
+}
+
+/**
+ * A round or match ended. The XP amount comes from the server's result row; the save adds it
+ * (with the Fast Learner bonus), updates the stats and story progress, and returns the summary.
+ */
+function onAward(info: AwardInfo): XpSummary {
+  const gained = xpGain(info.baseXp, progress.nodes);
+  let next = addStats(progress, { knockouts: info.knockouts, won: info.won });
+  if (info.kind === "match" && info.mode === "story" && info.won) next = markStageInProgress(next, info.stageIndex);
+  const res = addXp(next, gained);
+  progress = res.progress;
+  saveProgress(progress);
+  storyCleared = [...progress.storyCleared];
+  refreshStoryProgress();
+  refreshSaveBar();
+  if (mode === "story" && info.kind === "match" && info.won) buildModeOptions();
+  return res.summary;
+}
+
+/** Two-tap confirm: the first tap arms the button, the second tap within the window runs it. */
+function armConfirm(btn: HTMLButtonElement, normal: string, confirm: string, run: () => void): void {
+  if (btn.dataset.armed === "1") {
+    btn.dataset.armed = "";
+    btn.textContent = normal;
+    btn.classList.remove("armed");
+    run();
+    return;
+  }
+  btn.dataset.armed = "1";
+  btn.textContent = confirm;
+  btn.classList.add("armed");
+  window.setTimeout(() => {
+    if (btn.dataset.armed === "1") {
+      btn.dataset.armed = "";
+      btn.textContent = normal;
+      btn.classList.remove("armed");
+    }
+  }, 3500);
+}
+
+// ---------------------------------------------------------------- skill tree
+
+function treeNodeHtml(id: string): string {
+  const n = SKILL_NODES.find((x) => x.id === id)!;
+  const rank = nodeRank(progress.nodes, n.id);
+  const maxed = rank >= n.maxRank;
+  const locked = !requirementMet(n, progress.nodes);
+  const afford = canBuyNode(n.id, progress.nodes, progress.points);
+  const pips = Array.from({ length: n.maxRank }, (_, i) => `<i class="${i < rank ? "on" : ""}"></i>`).join("");
+  const reqName = n.requires ? (SKILL_NODES.find((x) => x.id === n.requires!.id)?.name ?? "") : "";
+  const state = maxed ? "Maxed" : locked ? `Needs ${reqName} ${n.requires!.rank}` : afford ? "Tap to add +1" : "No points left";
+  const cls = ["node", maxed ? "maxed" : "", locked ? "locked" : "", afford ? "afford" : ""].filter(Boolean).join(" ");
+  return `<button type="button" class="${cls}" data-node="${n.id}"${afford ? "" : " aria-disabled=\"true\""} style="--nc:${n.color}">
+    <span class="n-body">
+      <span class="n-top"><b class="n-name">${escapeHtml(n.name)}</b><span class="n-pips" aria-label="${rank} of ${n.maxRank} ranks">${pips}</span></span>
+      <span class="n-effect">${escapeHtml(n.effect)}</span>
+      <span class="n-what">${escapeHtml(n.blurb)}</span>
+    </span>
+    <span class="n-side"><span class="n-rank">${rank} / ${n.maxRank}</span><span class="n-state">${escapeHtml(state)}</span></span>
+  </button>`;
+}
+
+function renderTree(): void {
+  refreshSaveBar();
+  treeBranches.innerHTML = BRANCHES.map((b) => {
+    const spentHere = spentInBranch(progress.nodes, b.key);
+    const cards = branchNodes(b.key).map((n) => treeNodeHtml(n.id)).join("");
+    return `<section class="branch" data-branch="${b.key}" style="--bc:${b.color}">
+      <div class="branch-head"><b>${escapeHtml(b.name)}</b><span class="branch-blurb">${escapeHtml(b.blurb)}</span><span class="branch-pts">${spentHere} ${plural(spentHere, "pt", "pts")} here</span></div>
+      <div class="node-list">${cards}</div>
+    </section>`;
+  }).join("");
+}
+
+function showTree(): void {
+  modeStep.classList.add("hidden");
+  setupStep.classList.add("hidden");
+  treeStep.classList.remove("hidden");
+  renderTree();
+  titleEl.scrollTop = 0;
+}
+
+function resetPoints(): void {
+  progress = resetSpentNodes(progress);
+  saveProgress(progress);
+  renderTree();
+}
+
+function resetAllProgress(): void {
+  progress = clearSavedProgress();
+  storyCleared = [...progress.storyCleared];
+  selectedStage = 0;
+  refreshStoryProgress();
+  refreshSaveBar();
+  renderTree();
+  if (mode === "story") buildModeOptions();
 }
 
 // --------------------------------------------------------------- mode select
@@ -323,13 +465,16 @@ function drawModeIcons(): void {
 function showModes(): void {
   modeStep.classList.remove("hidden");
   setupStep.classList.add("hidden");
+  treeStep.classList.add("hidden");
   refreshStoryProgress();
+  refreshSaveBar();
   titleEl.scrollTop = 0;
 }
 
 function openMode(m: GameMode): void {
   mode = m;
   modeStep.classList.add("hidden");
+  treeStep.classList.add("hidden");
   setupStep.classList.remove("hidden");
   modeNameEl.textContent = MODE_INFO[m].name;
   modeDescEl.textContent = MODE_INFO[m].desc;
@@ -757,6 +902,8 @@ function buildJoinExtra(): JoinExtra {
   if (mode === "story") extra.stage = selectedStage;
   if (mode === "pve") extra.pve = { ...pve };
   if (mode === "custom") extra.custom = { ...custom };
+  // Spent skill tree nodes go with every join. The server cleans them and fixes them for this fighter.
+  extra.nodes = { ...progress.nodes };
   return extra;
 }
 
@@ -782,7 +929,7 @@ async function startJoin(
     connSub.textContent = "Jumping back into the arena…";
   }
   try {
-    if (!game) game = new Game(gameCanvas, sfx, { onStatus, onExit: returnToTitle, onReplay: replay, onMatchEnd: markStageCleared });
+    if (!game) game = new Game(gameCanvas, sfx, { onStatus, onExit: returnToTitle, onReplay: replay, onAward });
     game.setTouchMode(preferredTouch);
     await game.join(name, skin, perk, weapon, skill, extra);
     titleEl.classList.add("hidden");
@@ -856,7 +1003,8 @@ selectedSkill =
 activeClass = weaponOf(selectedWeapon).cls;
 preferredTouch = defaultTouch();
 
-storyCleared = loadStory();
+progress = loadProgress();
+storyCleared = [...progress.storyCleared];
 {
   // Start on the first stage that is not cleared yet (or the last stage when all are done).
   const nextOpen = STAGES.findIndex((_, i) => stageUnlocked(i) && !stageCleared(i));
@@ -883,7 +1031,44 @@ refreshPerks();
 refreshSoundButtons();
 refreshTouchButtons();
 refreshStoryProgress();
+refreshSaveBar();
 drawModeIcons();
+
+treeBtn.addEventListener("click", () => {
+  sfx.unlock();
+  sfx.click();
+  showTree();
+});
+treeBackBtn.addEventListener("click", () => {
+  sfx.unlock();
+  sfx.click();
+  showModes();
+});
+treeBranches.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".node");
+  const id = btn?.dataset.node;
+  if (!id) return;
+  sfx.unlock();
+  sfx.click();
+  if (!canBuyNode(id, progress.nodes, progress.points)) return;
+  progress = sanitizeProgress({ ...progress, nodes: { ...progress.nodes, [id]: nodeRank(progress.nodes, id) + 1 } });
+  saveProgress(progress);
+  renderTree();
+});
+resetPointsBtn.addEventListener("click", () => {
+  sfx.unlock();
+  armConfirm(resetPointsBtn, "Reset points", "Tap again to refund", () => {
+    sfx.click();
+    resetPoints();
+  });
+});
+resetBtn.addEventListener("click", () => {
+  sfx.unlock();
+  armConfirm(resetBtn, "Reset progress", "Tap again to reset ALL", () => {
+    sfx.click();
+    resetAllProgress();
+  });
+});
 
 modeGrid.addEventListener("click", (e) => {
   const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".mode-card");
@@ -1046,8 +1231,16 @@ rejoinBtn.addEventListener("click", () => {
   get selectedStage() {
     return selectedStage;
   },
+  get progress() {
+    return JSON.parse(JSON.stringify(progress)) as Progress;
+  },
+  get skillBonuses() {
+    return skillBonusesFor(progress.nodes);
+  },
   openMode,
   showModes,
+  showTree,
+  onAward,
 };
 
 showModes();

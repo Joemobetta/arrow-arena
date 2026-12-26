@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type Room } from "@colyseus/sdk";
 import { createGameServer } from "../server/app";
+import { maxHpForPlayer } from "../src/shared/rules";
 
 (process as unknown as { send?: unknown }).send = undefined;
 
@@ -224,4 +225,38 @@ describe("game mode rooms over real connections", () => {
     expect(st.players.get(room.sessionId).lives).toBe(-1);
     await room.leave(true);
   }, 15000);
+
+  it("skill tree nodes: sent at join, cleaned by the server, and fixed for the match", async () => {
+    const c1 = await newClient();
+    const room = await c1.create("custom", {
+      name: "Veteran",
+      perk: 0,
+      nodes: { tough: 2, sharp: 3, quick: 2, bogus: 5 },
+      custom: { timerMin: 1, lives: 0, spawnItems: false, spawnHealth: false, botCount: 0, difficulty: "normal" },
+    });
+    await waitFor(() => (room.state as any)?.players?.has(room.sessionId), "veteran in state");
+    const st = room.state as any;
+    const base = maxHpForPlayer(0);
+    expect(st.mode).toBe("custom");
+    // Thick Skin 2 = +16 max HP. quick is dropped (it needs Sharpened Tips 1 first); bogus is unknown.
+    expect(st.players.get(room.sessionId).hp).toBe(base + 16);
+
+    // A joiner's nodes are cleaned too: tough 9 clamps to 3 (+24 HP); quick without its prerequisite is dropped.
+    const c2 = await newClient();
+    const room2 = await c2.joinById(room.roomId, { name: "Newbie", perk: 0, nodes: { tough: 9, quick: 2 } });
+    await waitFor(() => count(room, false) === 2, "second player in the custom room");
+    expect(st.players.get(room2.sessionId).hp).toBe(base + 24);
+    // The first player's numbers did not move when the second joined.
+    expect(st.players.get(room.sessionId).hp).toBe(base + 16);
+
+    // There is no message that changes nodes or grants XP mid-match: the server drops the sender,
+    // and nothing about the fighters changes.
+    room2.send("nodes", { tough: 3, sharp: 3 });
+    await sleep(400);
+    expect(st.players.get(room.sessionId).hp).toBe(base + 16);
+    const newbie = st.players.get(room2.sessionId);
+    if (newbie) expect(newbie.hp).toBe(base + 24);
+
+    await room.leave(true);
+  }, 20000);
 });
