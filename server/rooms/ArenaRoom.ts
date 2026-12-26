@@ -1,4 +1,6 @@
 // Colyseus room: owns one ArenaSim, applies inputs, broadcasts events, syncs schema state.
+// The room type (arena / story / pve / custom) and the rules it was created with decide the
+// match rules. Joiners cannot change the rules of a match that is already running.
 import type { Client } from "@colyseus/core";
 import { Room } from "@colyseus/core";
 import { ArenaSim, type SimEvent } from "../../src/shared/sim";
@@ -8,13 +10,21 @@ import {
   MAX_HUMANS,
   NAME_MAX,
   RECONNECT_SECONDS,
-  ROUND_MS,
   SKIN_COUNT,
 } from "../../src/shared/constants";
 import { wrapPerk } from "../../src/shared/perks";
 import { wrapSkill } from "../../src/shared/skills";
 import { wrapWeapon } from "../../src/shared/weapons";
-import { ArenaState, PlayerState, ProjectileState, TurretState } from "./ArenaState";
+import {
+  ONLINE_RULES,
+  describeRules,
+  rulesForCustom,
+  rulesForPve,
+  type GameMode,
+  type MatchRules,
+} from "../../src/shared/rules";
+import { storyRulesFor } from "../../src/shared/story";
+import { ArenaState, PickupState, PlayerState, ProjectileState, TurretState } from "./ArenaState";
 
 export interface JoinOptions {
   name?: string;
@@ -22,6 +32,17 @@ export interface JoinOptions {
   perk?: number | string;
   weapon?: number | string;
   skill?: number | string;
+  /** Story room: stage id or 0-based stage index. */
+  stage?: number | string;
+  /** PvE room: bot count and difficulty. */
+  botCount?: number;
+  difficulty?: string;
+  /** Custom room: timerMin, lives, spawnItems, spawnHealth, botCount, difficulty (or inside `custom`). */
+  timerMin?: number;
+  lives?: number;
+  spawnItems?: boolean;
+  spawnHealth?: boolean;
+  custom?: Record<string, unknown>;
 }
 
 function cleanName(raw: unknown): string {
@@ -44,15 +65,38 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Rules for a room, decided by the room type and the options of the client that created it. */
+export function rulesForRoom(roomName: string, options: JoinOptions = {}): MatchRules {
+  const opts = options ?? {};
+  if (roomName === "story") return storyRulesFor(opts.stage);
+  if (roomName === "pve") return rulesForPve(opts);
+  if (roomName === "custom") {
+    const raw = opts.custom && typeof opts.custom === "object" ? opts.custom : opts;
+    return rulesForCustom(raw);
+  }
+  return { ...ONLINE_RULES };
+}
+
 export class ArenaRoom extends Room {
   state = new ArenaState();
   maxClients = MAX_HUMANS;
   patchRate = 50;
 
-  private sim = new ArenaSim();
+  private sim!: ArenaSim;
+  private rules: MatchRules = { ...ONLINE_RULES };
+  private rulesText = "";
 
-  onCreate(): void {
+  onCreate(options: JoinOptions = {}): void {
     this.autoDispose = true;
+    // Story, PvE and custom rooms are made fresh per match by their creator; online is the public arena.
+    const mode: GameMode = this.roomName === "story" ? "story" : this.roomName === "pve" ? "pve" : this.roomName === "custom" ? "custom" : "online";
+    this.rules = rulesForRoom(this.roomName, options);
+    this.rulesText = describeRules(this.rules);
+    this.sim = new ArenaSim(Math.random, this.rules);
+    // Fixed-bot matches (story, PvE, custom) get their bots before the player arrives.
+    this.sim.fillFixedBots();
+    this.maxClients = mode === "online" || mode === "custom" ? MAX_HUMANS : 1;
+
     this.onMessage("input", (client: Client, message: unknown) => {
       if (!message || typeof message !== "object") return;
       this.sim.setHumanInput(client.sessionId, message as Record<string, number | boolean>);
@@ -122,7 +166,16 @@ export class ArenaRoom extends Room {
         case "reflect":
         case "skill":
         case "respawn":
+        case "pickup":
           this.broadcast(ev.type, ev);
+          break;
+        case "matchEnd":
+          this.broadcast("matchEnd", {
+            outcome: ev.outcome,
+            reason: ev.reason,
+            ranking: ev.ranking,
+            winnerIds: ev.winnerIds,
+          });
           break;
         case "roundStart":
           this.broadcast("roundStart", { round: ev.round });
@@ -140,8 +193,16 @@ export class ArenaRoom extends Room {
 
     st.phase = sim.phase;
     st.round = sim.round;
-    st.timeLeft = Math.max(0, (sim.phaseEndsAt - sim.time) / 1000);
-    st.phaseTotal = (sim.phase === "playing" ? ROUND_MS : INTERMISSION_MS) / 1000;
+    const infinite = sim.rules.timerSec <= 0;
+    st.timerInfinite = infinite;
+    st.timeLeft = infinite ? 0 : Math.max(0, (sim.phaseEndsAt - sim.time) / 1000);
+    st.phaseTotal = sim.phase === "intermission" ? INTERMISSION_MS / 1000 : Math.max(1, sim.rules.timerSec);
+    st.mode = sim.rules.mode;
+    st.rulesText = this.rulesText;
+    st.result = sim.result;
+    st.endReason = sim.endReason;
+    st.stageName = sim.rules.stageName;
+    st.goalText = sim.rules.goalText;
 
     let humans = 0;
     for (const [id, p] of sim.players) {
@@ -178,6 +239,12 @@ export class ArenaRoom extends Room {
       sp.stunned = p.stunIn > 0;
       sp.burning = p.burnMs > 0;
       sp.dashing = p.dashIn > 0;
+      sp.lives = p.livesLeft;
+      sp.eliminated = p.eliminated;
+      sp.boss = p.boss;
+      sp.power = p.powerIn > 0;
+      sp.rapid = p.rapidIn > 0;
+      sp.swift = p.swiftIn > 0;
     }
     st.humans = humans;
     for (const id of [...st.players.keys()]) {
@@ -224,6 +291,23 @@ export class ArenaRoom extends Room {
     }
     for (const key of [...st.turrets.keys()]) {
       if (!sim.turrets.has(Number(key))) st.turrets.delete(key);
+    }
+
+    for (const [id, pk] of sim.pickups) {
+      const key = String(id);
+      let spk = st.pickups.get(key);
+      if (!spk) {
+        spk = new PickupState();
+        st.pickups.set(key, spk);
+      }
+      spk.kind = pk.kind;
+      spk.buff = pk.buff;
+      spk.x = round2(pk.x);
+      spk.y = round2(pk.y);
+      spk.ttl = round2(Math.max(0, pk.ttl) / 1000);
+    }
+    for (const key of [...st.pickups.keys()]) {
+      if (!sim.pickups.has(Number(key))) st.pickups.delete(key);
     }
   }
 }

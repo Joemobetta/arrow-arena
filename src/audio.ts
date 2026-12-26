@@ -228,4 +228,24 @@ export class Sfx {
     this.tone(440, 880, 0.16, "triangle", 0.3);
     this.tone(660, 1100, 0.14, "sine", 0.2, 0.05);
   }
+
+  /** Pickup collected: a bright rising chime. Health is a little softer than a power-up. */
+  pickup(own: boolean, kind: string): void {
+    const v = own ? 0.4 : 0.18;
+    if (kind === "health") {
+      this.tone(523, 784, 0.12, "sine", v);
+      this.tone(659, 988, 0.14, "triangle", v * 0.8, 0.07);
+      this.tone(784, 1175, 0.2, "sine", v * 0.7, 0.14);
+    } else {
+      this.tone(587, 880, 0.09, "triangle", v);
+      this.tone(740, 1175, 0.09, "triangle", v, 0.06);
+      this.tone(880, 1568, 0.2, "sine", v * 0.85, 0.12);
+    }
+  }
+
+  /** Pickup dropped on the map: a soft sparkle so players look around. */
+  spawnDing(): void {
+    this.tone(1175, 1568, 0.1, "sine", 0.14);
+    this.tone(1568, 1760, 0.12, "sine", 0.1, 0.07);
+  }
 }

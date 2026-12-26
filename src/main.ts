@@ -1,16 +1,37 @@
-// Entry point: title screen, look + weapon + skill + perk pickers, join flow and reconnect overlay.
+// Entry point: title screen, mode select, mode setup, loadout pickers, join flow and reconnect overlay.
 import "./style.css";
 import { Sfx } from "./audio";
-import { Game } from "./game";
+import { Game, type MatchEndInfo, type ReplayKind } from "./game";
 import { TOUCH_MODE_KEY } from "./input";
-import type { NetStatus } from "./net";
+import type { JoinExtra, NetStatus } from "./net";
 import { drawArcher } from "./render/character";
+import { OUT, circle, fillRR } from "./render/draw";
 import { SKINS, skinOf } from "./render/skins";
 import { drawTitleScene } from "./render/title";
 import { drawWeaponIcon } from "./render/weapons";
 import { NAME_MAX, SKIN_COUNT, clamp } from "./shared/constants";
 import { PERKS, PERK_COUNT, wrapPerk } from "./shared/perks";
+import {
+  DEFAULT_CUSTOM,
+  DEFAULT_PVE,
+  DIFFICULTY_LABEL,
+  LIVES_MAX,
+  BOTS_MAX,
+  PVE_BOTS_MIN,
+  describeRules,
+  livesWords,
+  rulesForCustom,
+  rulesForPve,
+  sanitizeCustom,
+  sanitizePve,
+  timerWords,
+  type BotDifficulty,
+  type CustomSettings,
+  type GameMode,
+  type PveSettings,
+} from "./shared/rules";
 import { SKILLS, SKILL_COUNT, skillOf, wrapSkill } from "./shared/skills";
+import { STAGES, STORY_COUNT } from "./shared/story";
 import {
   WEAPONS,
   WEAPON_CLASSES,
@@ -29,6 +50,16 @@ const SKIN_KEY = "arrow-arena-skin";
 const PERK_KEY = "arrow-arena-perk";
 const WEAPON_KEY = "arrow-arena-weapon";
 const SKILL_KEY = "arrow-arena-skill";
+const STORY_KEY = "arrow-arena-story";
+const CUSTOM_KEY = "arrow-arena-custom";
+const PVE_KEY = "arrow-arena-pve";
+
+const MODE_INFO: Record<GameMode, { name: string; desc: string; play: string }> = {
+  story: { name: "Story", desc: "Play alone through 5 stages in order. A cleared stage stays cleared.", play: "PLAY STAGE" },
+  online: { name: "Online", desc: "Play with other people in the public arena. Bots fill empty seats.", play: "PLAY ONLINE" },
+  pve: { name: "PvE", desc: "Play alone against bots. Pick the difficulty and bot count.", play: "PLAY PVE" },
+  custom: { name: "Custom", desc: "Play a match with your own rules.", play: "PLAY CUSTOM" },
+};
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -40,6 +71,14 @@ const sfx = new Sfx();
 const gameCanvas = el<HTMLCanvasElement>("game");
 const titleCanvas = el<HTMLCanvasElement>("titleScene");
 const titleEl = el("title");
+const modeStep = el("modeStep");
+const setupStep = el("setupStep");
+const modeGrid = el("modeGrid");
+const modeNameEl = el("modeName");
+const modeDescEl = el("modeDesc");
+const modeOptions = el("modeOptions");
+const backBtn = el<HTMLButtonElement>("backBtn");
+const storyProgressEl = el("storyProgress");
 const nameInput = el<HTMLInputElement>("nameInput");
 const playBtn = el<HTMLButtonElement>("playBtn");
 const joinError = el("joinError");
@@ -47,8 +86,8 @@ const lookPrev = el<HTMLButtonElement>("lookPrev");
 const lookNext = el<HTMLButtonElement>("lookNext");
 const lookName = el("lookName");
 const previewCanvas = el<HTMLCanvasElement>("skinPreview");
-const touchToggle = el<HTMLButtonElement>("touchToggle");
-const titleMute = el<HTMLButtonElement>("titleMute");
+const touchToggles = [el<HTMLButtonElement>("touchToggle"), el<HTMLButtonElement>("touchToggle2")];
+const titleMutes = [el<HTMLButtonElement>("titleMute"), el<HTMLButtonElement>("titleMute2")];
 const muteBtn = el<HTMLButtonElement>("muteBtn");
 const connOverlay = el("connOverlay");
 const connTitle = el("connTitle");
@@ -69,6 +108,15 @@ let selectedWeapon = 0;
 let selectedSkill = 0;
 let activeClass: WeaponClass = "bow";
 let preferredTouch = false;
+
+// Mode setup state
+let mode: GameMode = "online";
+let selectedStage = 0;
+let storyCleared: string[] = [];
+let custom: CustomSettings = { ...DEFAULT_CUSTOM };
+let customStock = false;
+let customStockLives = 3;
+let pve: PveSettings = { ...DEFAULT_PVE };
 let lastJoin = { name: "Archer", skin: 0, perk: 0, weapon: 0, skill: 0 };
 
 function store(key: string, value: string): void {
@@ -87,6 +135,16 @@ function load(key: string): string | null {
   }
 }
 
+function loadJson<T>(key: string): T | null {
+  const raw = load(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
 function sanitizeName(raw: string): string {
   // eslint-disable-next-line no-control-regex
   return raw.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
@@ -100,12 +158,12 @@ function defaultTouch(): boolean {
 }
 
 function refreshSoundButtons(): void {
-  titleMute.textContent = `Sound: ${sfx.muted ? "off" : "on"}`;
+  for (const b of titleMutes) b.textContent = `Sound: ${sfx.muted ? "off" : "on"}`;
   muteBtn.textContent = sfx.muted ? "🔇" : "🔊";
 }
 
 function refreshTouchButtons(): void {
-  touchToggle.textContent = `Touch controls: ${preferredTouch ? "on" : "off"}`;
+  for (const b of touchToggles) b.textContent = `Touch controls: ${preferredTouch ? "on" : "off"}`;
   document.body.classList.toggle("touch", preferredTouch);
 }
 
@@ -118,6 +176,395 @@ function refreshLook(): void {
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;"));
+}
+
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+// ------------------------------------------------------------- story progress
+
+function loadStory(): string[] {
+  const data = loadJson<{ cleared?: unknown }>(STORY_KEY);
+  const list = Array.isArray(data?.cleared) ? data!.cleared.filter((x): x is string => typeof x === "string") : [];
+  return list.filter((id) => STAGES.some((s) => s.id === id));
+}
+
+function saveStory(): void {
+  store(STORY_KEY, JSON.stringify({ cleared: storyCleared }));
+}
+
+function stageCleared(i: number): boolean {
+  return storyCleared.includes(STAGES[i].id);
+}
+
+function stageUnlocked(i: number): boolean {
+  return i === 0 || stageCleared(i - 1);
+}
+
+function markStageCleared(info: MatchEndInfo): void {
+  if (info.mode !== "story" || info.outcome !== "win") return;
+  const st = STAGES[info.stageIndex];
+  if (!st || storyCleared.includes(st.id)) return;
+  storyCleared.push(st.id);
+  saveStory();
+  refreshStoryProgress();
+  if (mode === "story") buildModeOptions();
+}
+
+function refreshStoryProgress(): void {
+  storyProgressEl.textContent = `${storyCleared.length} / ${STORY_COUNT} stages cleared`;
+}
+
+// --------------------------------------------------------------- mode select
+
+function drawModeIcon(ctx: CanvasRenderingContext2D, m: GameMode): void {
+  // Small original icons, one per mode, drawn in code.
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  if (m === "story") {
+    // A signpost flag with a star.
+    fillRR(ctx, 30, 18, 8, 62, 4, "#8A5A32");
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(30, 18, 8, 62);
+    ctx.fillStyle = "#FFB03D";
+    ctx.strokeStyle = OUT;
+    ctx.beginPath();
+    ctx.moveTo(38, 22);
+    ctx.lineTo(76, 26);
+    ctx.lineTo(66, 38);
+    ctx.lineTo(76, 50);
+    ctx.lineTo(38, 54);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#FFF1C9";
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 9 : 4;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = 55 + Math.cos(a) * r;
+      const py = 38 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    circle(ctx, 34, 82, 13, "#7FCB55", OUT, 3);
+  } else if (m === "online") {
+    // Two little archers side by side.
+    for (const [cx, col] of [
+      [33, "#7FD8F5"],
+      [63, "#FFD34E"],
+    ] as const) {
+      circle(ctx, cx, 46, 17, "#FFE0B8", OUT, 3.5);
+      circle(ctx, cx, 30, 17, col, OUT, 3.5);
+      ctx.beginPath();
+      ctx.arc(cx, 46, 17, 0.15, Math.PI - 0.15);
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      circle(ctx, cx - 6, 46, 2.6, OUT);
+      circle(ctx, cx + 6, 46, 2.6, OUT);
+      fillRR(ctx, cx - 12, 62, 24, 18, 8, col);
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cx - 12, 62, 24, 18);
+    }
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(48, 20, 10, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  } else if (m === "pve") {
+    // A friendly bot face with an antenna.
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(48, 20);
+    ctx.lineTo(48, 10);
+    ctx.stroke();
+    circle(ctx, 48, 9, 5, "#FF7A5C", OUT, 2.5);
+    fillRR(ctx, 22, 22, 52, 44, 14, "#A6E36B");
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(22, 22, 52, 44);
+    fillRR(ctx, 29, 34, 38, 18, 9, "#18384F");
+    circle(ctx, 39, 43, 5, "#7FD8F5", OUT, 2);
+    circle(ctx, 57, 43, 5, "#7FD8F5", OUT, 2);
+    fillRR(ctx, 38, 74, 20, 10, 4, "#7FD8F5");
+    ctx.strokeRect(38, 74, 20, 10);
+  } else {
+    // Three sliders: your own rules.
+    const rows: Array<[string, number]> = [
+      ["#F5A6E3", 36],
+      ["#7FD8F5", 62],
+      ["#FFD34E", 26],
+    ];
+    rows.forEach(([col, knobX], i) => {
+      const y = 24 + i * 22;
+      fillRR(ctx, 14, y - 4, 68, 8, 4, "#18384F");
+      circle(ctx, knobX, y, 11, col, OUT, 3.5);
+    });
+  }
+}
+
+function drawModeIcons(): void {
+  for (const card of Array.from(modeGrid.querySelectorAll<HTMLButtonElement>(".mode-card"))) {
+    const cv = card.querySelector<HTMLCanvasElement>(".mode-icon");
+    const ctx = cv?.getContext("2d");
+    const m = card.dataset.mode as GameMode | undefined;
+    if (cv && ctx && m) drawModeIcon(ctx, m);
+  }
+}
+
+function showModes(): void {
+  modeStep.classList.remove("hidden");
+  setupStep.classList.add("hidden");
+  refreshStoryProgress();
+  titleEl.scrollTop = 0;
+}
+
+function openMode(m: GameMode): void {
+  mode = m;
+  modeStep.classList.add("hidden");
+  setupStep.classList.remove("hidden");
+  modeNameEl.textContent = MODE_INFO[m].name;
+  modeDescEl.textContent = MODE_INFO[m].desc;
+  playBtn.textContent = MODE_INFO[m].play;
+  joinError.classList.add("hidden");
+  buildModeOptions();
+  titleEl.scrollTop = 0;
+}
+
+// ------------------------------------------------------------------ options
+
+function segButtons(attr: string, values: Array<{ value: string; label: string }>, active: string): string {
+  return `<div class="seg" role="group">${values
+    .map((v) => `<button type="button" data-${attr}="${v.value}" class="${v.value === active ? "sel" : ""}" aria-pressed="${v.value === active}">${escapeHtml(v.label)}</button>`)
+    .join("")}</div>`;
+}
+
+function difficultyButtons(attr: string, active: BotDifficulty): string {
+  return segButtons(
+    attr,
+    [
+      { value: "easy", label: "Easy" },
+      { value: "normal", label: "Normal" },
+      { value: "hard", label: "Hard" },
+    ],
+    active,
+  );
+}
+
+function botWords(n: number): string {
+  if (n === 0) return "No bots";
+  return `${n} ${plural(n, "bot", "bots")}`;
+}
+
+function buildModeOptions(): void {
+  if (mode === "online") {
+    modeOptions.innerHTML = `<div class="opt-note">Public arena: 2 minute rounds, infinite lives, power-up items and health pick-ups on. Bots fill empty seats and other players can join your room.</div>`;
+    return;
+  }
+  if (mode === "pve") {
+    modeOptions.innerHTML = `
+      <div class="opt-row">
+        <div class="opt-label">Bot difficulty</div>
+        ${difficultyButtons("diff", pve.difficulty)}
+      </div>
+      <div class="opt-row">
+        <div class="opt-label">Bots <b id="pveBotsVal">${botWords(pve.botCount)}</b></div>
+        <input type="range" id="pveBots" class="range" min="${PVE_BOTS_MIN}" max="${BOTS_MAX}" step="1" value="${pve.botCount}" aria-label="Bot count" />
+      </div>
+      <div class="opt-note" id="pveSummary"></div>`;
+    refreshPveSummary();
+    const diffWrap = modeOptions.querySelector(".seg")!;
+    diffWrap.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-diff]");
+      if (!b) return;
+      sfx.unlock();
+      sfx.click();
+      pve = sanitizePve({ ...pve, difficulty: b.dataset.diff });
+      store(PVE_KEY, JSON.stringify(pve));
+      for (const x of Array.from(diffWrap.querySelectorAll("button"))) {
+        x.classList.toggle("sel", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      }
+      refreshPveSummary();
+    });
+    const bots = modeOptions.querySelector<HTMLInputElement>("#pveBots")!;
+    bots.addEventListener("input", () => {
+      pve = sanitizePve({ ...pve, botCount: bots.value });
+      store(PVE_KEY, JSON.stringify(pve));
+      modeOptions.querySelector("#pveBotsVal")!.textContent = botWords(pve.botCount);
+      refreshPveSummary();
+    });
+    return;
+  }
+  if (mode === "custom") {
+    const total = customStockLives;
+    modeOptions.innerHTML = `
+      <div class="opt-row">
+        <div class="opt-label">Match time <b id="cTimeVal"></b></div>
+        <input type="range" id="cTime" class="range" min="0" max="60" step="1" value="${custom.timerMin}" aria-label="Match time in minutes" />
+        <div class="opt-ends"><span>Infinite</span><span>1 hour</span></div>
+      </div>
+      <div class="opt-row">
+        <div class="opt-label">Lives <b id="cLivesVal"></b></div>
+        ${segButtons("livesmode", [
+          { value: "infinite", label: "Infinite lives" },
+          { value: "stock", label: "Stock lives" },
+        ], customStock ? "stock" : "infinite")}
+        <input type="range" id="cLives" class="range hidden" min="1" max="${LIVES_MAX}" step="1" value="${total}" aria-label="Stock lives" />
+      </div>
+      <div class="opt-row opt-toggles">
+        <label class="toggle"><input type="checkbox" id="cItems" ${custom.spawnItems ? "checked" : ""} /><span class="tui" aria-hidden="true"></span><span class="tlabel">Power-up items <em>random buff orbs</em></span></label>
+        <label class="toggle"><input type="checkbox" id="cHealth" ${custom.spawnHealth ? "checked" : ""} /><span class="tui" aria-hidden="true"></span><span class="tlabel">Health pick-ups <em>heal 35 HP</em></span></label>
+      </div>
+      <div class="opt-row">
+        <div class="opt-label">Bots <b id="cBotsVal"></b></div>
+        <input type="range" id="cBots" class="range" min="0" max="${BOTS_MAX}" step="1" value="${custom.botCount}" aria-label="Bot count" />
+      </div>
+      <div class="opt-row">
+        <div class="opt-label">Bot difficulty</div>
+        ${difficultyButtons("diff", custom.difficulty)}
+      </div>
+      <div class="opt-note" id="cSummary"></div>`;
+    refreshCustomUI();
+    const time = modeOptions.querySelector<HTMLInputElement>("#cTime")!;
+    time.addEventListener("input", () => {
+      custom = sanitizeCustom({ ...custom, timerMin: time.value });
+      saveCustom();
+      refreshCustomUI();
+    });
+    const livesWrap = modeOptions.querySelector(".seg")!;
+    livesWrap.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-livesmode]");
+      if (!b) return;
+      sfx.unlock();
+      sfx.click();
+      customStock = b.dataset.livesmode === "stock";
+      const next = customStock ? customStockLives : 0;
+      custom = sanitizeCustom({ ...custom, lives: next });
+      saveCustom();
+      for (const x of Array.from(livesWrap.querySelectorAll("button"))) {
+        x.classList.toggle("sel", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      }
+      refreshCustomUI();
+    });
+    const lives = modeOptions.querySelector<HTMLInputElement>("#cLives")!;
+    lives.addEventListener("input", () => {
+      customStockLives = clamp(Math.round(Number(lives.value)) || 1, 1, LIVES_MAX);
+      custom = sanitizeCustom({ ...custom, lives: customStockLives });
+      saveCustom();
+      refreshCustomUI();
+    });
+    const items = modeOptions.querySelector<HTMLInputElement>("#cItems")!;
+    items.addEventListener("change", () => {
+      custom = sanitizeCustom({ ...custom, spawnItems: items.checked });
+      saveCustom();
+      refreshCustomUI();
+    });
+    const health = modeOptions.querySelector<HTMLInputElement>("#cHealth")!;
+    health.addEventListener("change", () => {
+      custom = sanitizeCustom({ ...custom, spawnHealth: health.checked });
+      saveCustom();
+      refreshCustomUI();
+    });
+    const bots = modeOptions.querySelector<HTMLInputElement>("#cBots")!;
+    bots.addEventListener("input", () => {
+      custom = sanitizeCustom({ ...custom, botCount: bots.value });
+      saveCustom();
+      refreshCustomUI();
+    });
+    const diffWrap = modeOptions.querySelectorAll(".seg")[1]!;
+    diffWrap.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-diff]");
+      if (!b) return;
+      sfx.unlock();
+      sfx.click();
+      custom = sanitizeCustom({ ...custom, difficulty: b.dataset.diff });
+      saveCustom();
+      for (const x of Array.from(diffWrap.querySelectorAll("button"))) {
+        x.classList.toggle("sel", x === b);
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      }
+      refreshCustomUI();
+    });
+    return;
+  }
+  // Story: five stage cards, in order. A stage opens when the one before it is cleared.
+  modeOptions.innerHTML = `
+    <div class="stage-list" id="stageList" role="radiogroup" aria-label="Story stages">
+      ${STAGES.map((st, i) => {
+        const cleared = stageCleared(i);
+        const unlocked = stageUnlocked(i);
+        const tag = cleared ? "CLEARED" : !unlocked ? "LOCKED" : i === 0 || storyCleared.length === i ? "NEXT" : "OPEN";
+        return `<button type="button" class="stage-card${cleared ? " cleared" : ""}${unlocked ? "" : " locked"}" role="radio" aria-checked="false" data-stage="${i}" ${unlocked ? "" : "disabled"}>
+          <span class="st-num">${st.num}</span>
+          <span class="st-body"><b>${escapeHtml(st.name)}</b><span>${escapeHtml(st.goalText)}</span></span>
+          <em class="st-tag">${tag}</em>
+        </button>`;
+      }).join("")}
+    </div>
+    <div class="opt-note" id="stageNote"></div>`;
+  refreshStageList();
+  modeOptions.querySelector("#stageList")!.addEventListener("click", (e) => {
+    const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".stage-card");
+    if (!card || card.disabled) return;
+    const idx = Number(card.dataset.stage);
+    if (!Number.isFinite(idx) || idx === selectedStage) return;
+    sfx.unlock();
+    sfx.click();
+    selectedStage = idx;
+    refreshStageList();
+  });
+}
+
+function refreshPveSummary(): void {
+  const sum = modeOptions.querySelector("#pveSummary");
+  if (!sum) return;
+  sum.textContent = describeRules(rulesForPve(pve));
+}
+
+function saveCustom(): void {
+  store(CUSTOM_KEY, JSON.stringify(custom));
+}
+
+function refreshCustomUI(): void {
+  const q = (sel: string): HTMLElement | null => modeOptions.querySelector(sel);
+  const timeVal = q("#cTimeVal");
+  if (timeVal) timeVal.textContent = timerWords(custom.timerMin * 60);
+  const livesVal = q("#cLivesVal");
+  if (livesVal) livesVal.textContent = livesWords(custom.lives);
+  const livesRange = q("#cLives") as HTMLInputElement | null;
+  if (livesRange) {
+    livesRange.classList.toggle("hidden", !customStock);
+    if (customStock) livesRange.value = String(customStockLives);
+  }
+  const botsVal = q("#cBotsVal");
+  if (botsVal) botsVal.textContent = botWords(custom.botCount);
+  const sum = q("#cSummary");
+  if (sum) sum.textContent = describeRules(rulesForCustom(custom));
+}
+
+function refreshStageList(): void {
+  const list = modeOptions.querySelector("#stageList");
+  if (!list) return;
+  for (const card of Array.from(list.querySelectorAll<HTMLButtonElement>(".stage-card"))) {
+    const on = Number(card.dataset.stage) === selectedStage;
+    card.classList.toggle("sel", on);
+    card.setAttribute("aria-checked", on ? "true" : "false");
+  }
+  const note = modeOptions.querySelector("#stageNote");
+  const st = STAGES[selectedStage];
+  if (note && st) {
+    note.innerHTML = `<b>${escapeHtml(st.name)}</b> - ${escapeHtml(st.intro)}<br><span>${escapeHtml(st.goalText)} · ${st.lives} ${plural(st.lives, "life", "lives")} · ${timerWords(st.timerSec)} · ${st.bots + (st.bossWeapon ? 1 : 0)} bots (${DIFFICULTY_LABEL[st.difficulty]})</span>`;
+  }
 }
 
 // ------------------------------------------------------------- weapon picker
@@ -305,6 +752,14 @@ function onStatus(status: NetStatus): void {
   }
 }
 
+function buildJoinExtra(): JoinExtra {
+  const extra: JoinExtra = { mode };
+  if (mode === "story") extra.stage = selectedStage;
+  if (mode === "pve") extra.pve = { ...pve };
+  if (mode === "custom") extra.custom = { ...custom };
+  return extra;
+}
+
 async function startJoin(
   name: string,
   skin: number,
@@ -316,6 +771,7 @@ async function startJoin(
   if (joining) return;
   joining = true;
   sfx.unlock();
+  const extra = buildJoinExtra();
   lastJoin = { name, skin, perk, weapon, skill };
   playBtn.disabled = true;
   playBtn.textContent = "JOINING…";
@@ -326,9 +782,9 @@ async function startJoin(
     connSub.textContent = "Jumping back into the arena…";
   }
   try {
-    if (!game) game = new Game(gameCanvas, sfx, { onStatus });
+    if (!game) game = new Game(gameCanvas, sfx, { onStatus, onExit: returnToTitle, onReplay: replay, onMatchEnd: markStageCleared });
     game.setTouchMode(preferredTouch);
-    await game.join(name, skin, perk, weapon, skill);
+    await game.join(name, skin, perk, weapon, skill, extra);
     titleEl.classList.add("hidden");
     hideConn();
   } catch (err) {
@@ -342,7 +798,7 @@ async function startJoin(
   } finally {
     joining = false;
     playBtn.disabled = false;
-    playBtn.textContent = "PLAY";
+    playBtn.textContent = MODE_INFO[mode].play;
     rejoinBtn.disabled = false;
     rejoinBtn.textContent = "REJOIN";
   }
@@ -355,8 +811,29 @@ function play(): void {
   const name = sanitizeName(nameInput.value) || "Archer";
   nameInput.value = name;
   store(NAME_KEY, name);
-  lastJoin = { name, skin: selectedSkin, perk: selectedPerk, weapon: selectedWeapon, skill: selectedSkill };
   void startJoin(name, selectedSkin, selectedPerk, selectedWeapon, selectedSkill, false);
+}
+
+/** Back to the title screen after leaving a match through the Menu button. */
+function returnToTitle(): void {
+  hideConn();
+  titleEl.classList.remove("hidden");
+  showModes();
+  resizeTitle();
+}
+
+/** Next / Retry / Play again from the match result screen. */
+function replay(kind: ReplayKind): void {
+  if (joining || !game) return;
+  sfx.unlock();
+  sfx.click();
+  if (mode === "story" && kind === "next") {
+    selectedStage = Math.min(STORY_COUNT - 1, selectedStage + 1);
+  }
+  void (async () => {
+    await game!.leave();
+    await startJoin(lastJoin.name, lastJoin.skin, lastJoin.perk, lastJoin.weapon, lastJoin.skill, false);
+  })();
 }
 
 // -------------------------------------------------------------------- wiring
@@ -379,6 +856,21 @@ selectedSkill =
 activeClass = weaponOf(selectedWeapon).cls;
 preferredTouch = defaultTouch();
 
+storyCleared = loadStory();
+{
+  // Start on the first stage that is not cleared yet (or the last stage when all are done).
+  const nextOpen = STAGES.findIndex((_, i) => stageUnlocked(i) && !stageCleared(i));
+  selectedStage = nextOpen >= 0 ? nextOpen : STORY_COUNT - 1;
+}
+{
+  const rawCustom = loadJson<Partial<CustomSettings>>(CUSTOM_KEY);
+  custom = sanitizeCustom(rawCustom ?? DEFAULT_CUSTOM);
+  customStock = custom.lives > 0;
+  customStockLives = custom.lives > 0 ? custom.lives : 3;
+  const rawPve = loadJson<Partial<PveSettings>>(PVE_KEY);
+  pve = sanitizePve(rawPve ?? DEFAULT_PVE);
+}
+
 lookName.textContent = skinOf(selectedSkin).name;
 weaponCount.textContent = `Pick one of ${WEAPON_COUNT} weapons for this round`;
 buildWeaponTabs();
@@ -390,6 +882,24 @@ buildPerkGrid();
 refreshPerks();
 refreshSoundButtons();
 refreshTouchButtons();
+refreshStoryProgress();
+drawModeIcons();
+
+modeGrid.addEventListener("click", (e) => {
+  const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".mode-card");
+  if (!card) return;
+  const m = card.dataset.mode as GameMode | undefined;
+  if (!m) return;
+  sfx.unlock();
+  sfx.click();
+  openMode(m);
+});
+
+backBtn.addEventListener("click", () => {
+  sfx.unlock();
+  sfx.click();
+  showModes();
+});
 
 weaponTabs.addEventListener("click", (e) => {
   const tab = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".wtab");
@@ -458,24 +968,28 @@ nameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") play();
 });
 nameInput.addEventListener("pointerdown", (e) => e.stopPropagation());
-titleMute.addEventListener("click", () => {
-  sfx.unlock();
-  sfx.toggleMute();
-  refreshSoundButtons();
-});
+for (const b of titleMutes) {
+  b.addEventListener("click", () => {
+    sfx.unlock();
+    sfx.toggleMute();
+    refreshSoundButtons();
+  });
+}
 muteBtn.addEventListener("click", () => {
   sfx.unlock();
   sfx.toggleMute();
   refreshSoundButtons();
 });
-touchToggle.addEventListener("click", () => {
-  sfx.unlock();
-  sfx.click();
-  preferredTouch = !preferredTouch;
-  store(TOUCH_MODE_KEY, preferredTouch ? "1" : "0");
-  refreshTouchButtons();
-  if (game) game.setTouchMode(preferredTouch);
-});
+for (const b of touchToggles) {
+  b.addEventListener("click", () => {
+    sfx.unlock();
+    sfx.click();
+    preferredTouch = !preferredTouch;
+    store(TOUCH_MODE_KEY, preferredTouch ? "1" : "0");
+    refreshTouchButtons();
+    if (game) game.setTouchMode(preferredTouch);
+  });
+}
 rejoinBtn.addEventListener("click", () => {
   sfx.unlock();
   sfx.click();
@@ -514,9 +1028,35 @@ rejoinBtn.addEventListener("click", () => {
   get selectedSkill() {
     return skillOf(selectedSkill);
   },
+  get mode() {
+    return mode;
+  },
+  get custom() {
+    return custom;
+  },
+  get pve() {
+    return pve;
+  },
+  get stages() {
+    return STAGES;
+  },
+  get storyCleared() {
+    return [...storyCleared];
+  },
+  get selectedStage() {
+    return selectedStage;
+  },
+  openMode,
+  showModes,
 };
 
-resizeTitle();
+showModes();
 refreshLook();
+resizeTitle();
 requestAnimationFrame(titleLoop);
 requestAnimationFrame(previewLoop);
+
+// Keep the unused import notice quiet in bundlers; OUT and circle are used by the mode icons.
+void OUT;
+void circle;
+void fillRR;

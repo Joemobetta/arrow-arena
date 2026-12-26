@@ -1829,3 +1829,742 @@ body.touch #touchHint {
   padding: 5px 12px;
   border-radius: 14px;
 }
+
+/* ================= Piece 2: mode select, match setup, match result ================= */
+
+#modeStep.hidden,
+#setupStep.hidden {
+  display: none;
+}
+
+.mode-panel {
+  padding: 14px 16px 16px;
+  gap: 8px;
+}
+
+.mode-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.mode-card {
+  --mc: #7fd8f5;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  min-width: 0;
+  background: #ffffff;
+  border: 3px solid rgba(22, 58, 82, 0.2);
+  border-bottom-width: 5px;
+  border-radius: 18px;
+  padding: 10px 8px 9px;
+  transition:
+    transform 0.08s ease,
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.mode-card:hover {
+  border-color: var(--mc);
+  transform: translateY(-2px);
+}
+
+.mode-card:active {
+  transform: translateY(1px);
+}
+
+.mode-card .mode-icon {
+  width: 54px;
+  height: 54px;
+  flex: none;
+}
+
+.mode-card b {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.mode-card > span {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.mode-card em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--mc) 34%, #ffffff);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 3px;
+  line-height: 1.25;
+}
+
+.setup-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.back-btn {
+  flex: none;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+  background: #ffe9a8;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 5px 12px 6px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.back-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.setup-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.setup-head b {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.setup-head span {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.25;
+}
+
+.mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #fff1d0;
+  border: 2.5px solid rgba(22, 58, 82, 0.16);
+  border-radius: 16px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.mode-options:empty {
+  display: none;
+}
+
+.opt-note {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.opt-note b {
+  color: var(--ink);
+}
+
+.opt-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.opt-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.opt-label b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.opt-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--ink-soft);
+  font-weight: 600;
+  margin-top: -3px;
+}
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  margin: 0;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #fffdf5;
+  border: 2px solid var(--ink);
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: #ffd34e;
+  border: 3px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(10, 36, 54, 0.35);
+}
+
+.range::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #fffdf5;
+  border: 2px solid var(--ink);
+}
+
+.range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffd34e;
+  border: 3px solid var(--ink);
+}
+
+.range.hidden {
+  display: none;
+}
+
+.seg {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: #fffdf5;
+  border: 2.5px solid rgba(22, 58, 82, 0.3);
+  border-radius: 12px;
+  padding: 6px 6px 7px;
+  box-shadow: 0 2px 0 rgba(22, 58, 82, 0.22);
+  white-space: nowrap;
+}
+
+.seg button.sel {
+  background: #ffd34e;
+  border-color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.seg button:active {
+  transform: translateY(1px);
+}
+
+.opt-toggles {
+  gap: 8px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  pointer-events: auto;
+  position: relative;
+  min-width: 0;
+}
+
+.toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.toggle .tui {
+  flex: none;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: #d8cdb4;
+  border: 2.5px solid var(--ink);
+  position: relative;
+  transition: background 0.15s ease;
+}
+
+.toggle .tui::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  box-sizing: border-box;
+  transition: transform 0.15s ease;
+}
+
+.toggle input:checked + .tui {
+  background: #8be05f;
+}
+
+.toggle input:checked + .tui::after {
+  transform: translateX(20px);
+}
+
+.toggle input:focus-visible + .tui {
+  outline: 3px solid #3aa9e0;
+  outline-offset: 2px;
+}
+
+.tlabel {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.tlabel em {
+  display: block;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.stage-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  background: #fffdf5;
+  color: var(--ink);
+  border: 2.5px solid rgba(22, 58, 82, 0.22);
+  border-radius: 13px;
+  padding: 5px 9px;
+  min-width: 0;
+}
+
+.stage-card .st-num {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ffb03d;
+  border: 2.5px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.stage-card .st-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-card .st-body b {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-card .st-body span {
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.stage-card .st-tag {
+  flex: none;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(22, 58, 82, 0.1);
+  color: var(--ink-soft);
+}
+
+.stage-card.cleared .st-num {
+  background: #8be05f;
+}
+
+.stage-card.cleared .st-tag {
+  background: #cff3b8;
+  color: #23621c;
+}
+
+.stage-card.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stage-card.sel {
+  border-color: var(--ink);
+  background: #fff3c8;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+/* HUD extras: rules line, lives chip, match end */
+#rulesLine {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 82vw;
+  background: rgba(22, 58, 82, 0.72);
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 13px 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+#rulesLine.hidden {
+  display: none;
+}
+
+#toasts {
+  top: 96px;
+}
+
+#livesChip {
+  background: rgba(22, 58, 82, 0.82);
+  border: 2.5px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 4px 11px 5px;
+  font-size: 16px;
+  color: #ff8a9a;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+#livesChip b {
+  font-weight: 700;
+}
+
+#livesChip.out {
+  color: #ffd34e;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+}
+
+#livesChip.hidden {
+  display: none;
+}
+
+#menuBtn {
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+#matchEnd {
+  z-index: 30;
+  background: rgba(8, 36, 56, 0.52);
+}
+
+#matchEnd.hidden {
+  display: none;
+}
+
+#meList {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+#meList li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(22, 58, 82, 0.06);
+  border-radius: 11px;
+  padding: 4px 9px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  text-align: left;
+}
+
+#meList li.me {
+  background: #ffe9a8;
+}
+
+#meList .rk {
+  width: 22px;
+  flex: none;
+  text-align: center;
+}
+
+#meList .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#meList .pk {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px 2px;
+  border-radius: 999px;
+  background: rgba(22, 58, 82, 0.1);
+}
+
+#meList .sc {
+  flex: none;
+  width: 22px;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.me-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.me-btns .play {
+  flex: 1 1 110px;
+  min-height: 44px;
+  font-size: 17px;
+  padding: 8px 12px;
+}
+
+.me-btns .play.ghost {
+  background: #fffdf5;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 0 5px 0 rgba(22, 58, 82, 0.35);
+}
+
+#respawnMsg.out {
+  color: var(--sun);
+}
+
+#respawnMsg .hidden {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mode-card {
+    padding: 8px 6px 7px;
+  }
+  .mode-card .mode-icon {
+    width: 42px;
+    height: 42px;
+  }
+  .mode-card b {
+    font-size: 17px;
+  }
+  .mode-card > span {
+    font-size: 11px;
+  }
+  .mode-card em {
+    font-size: 9.5px;
+  }
+  .setup-head b {
+    font-size: 15px;
+  }
+  .setup-head span {
+    font-size: 10.5px;
+  }
+  .mode-options {
+    padding: 8px 9px;
+    gap: 7px;
+  }
+  .opt-label {
+    font-size: 11px;
+  }
+  .opt-label b {
+    font-size: 13px;
+  }
+  .tlabel {
+    font-size: 12px;
+  }
+  .stage-card .st-body b {
+    font-size: 12.5px;
+  }
+  .stage-card .st-body span {
+    font-size: 10px;
+  }
+  #rulesLine {
+    top: 144px;
+    left: 8px;
+    transform: none;
+    max-width: 55vw;
+    white-space: normal;
+    text-align: left;
+    font-size: 10px;
+    line-height: 1.25;
+    padding: 3px 9px 4px;
+    border-radius: 12px;
+  }
+  body.touch #perkChip {
+    top: 194px;
+  }
+  body.touch #weaponChip {
+    top: 218px;
+  }
+  body.touch #touchHint {
+    top: 244px;
+  }
+}
+
+body.touch #rulesLine {
+  top: 144px;
+  left: 8px;
+  transform: none;
+  max-width: 55vw;
+  white-space: normal;
+  text-align: left;
+  font-size: 10px;
+  line-height: 1.25;
+  padding: 3px 9px 4px;
+  border-radius: 12px;
+}
+
+body.touch #perkChip {
+  top: 194px;
+}
+
+body.touch #weaponChip {
+  top: 218px;
+}
+
+body.touch #touchHint {
+  top: 244px;
+}
+
+/* Desktop key hint: sit above the vitals bar so the lives chip never hides it. */
+#keyHint {
+  left: 16px;
+  bottom: 66px;
+  transform: none;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.3;
+  max-width: min(44vw, 420px);
+  border-radius: 14px;
+}
+
+@media (max-width: 900px) {
+  #keyHint {
+    max-width: 52vw;
+  }
+}
+
+/* Mode and setup steps fill the title column on every width (the title column centers its children). */
+#modeStep,
+#setupStep {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Touch: lift the SKILL button so the lives chip in the vitals bar never sits under it. */
+body.touch #skillBtn {
+  bottom: 222px;
+}
+
+@media (max-height: 560px) {
+  body.touch #skillBtn {
+    bottom: 190px;
+  }
+}

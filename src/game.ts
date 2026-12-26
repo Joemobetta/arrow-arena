@@ -11,16 +11,26 @@ import {
 } from "./shared/constants";
 import { BUSHES, ROCKS, WALLS } from "./shared/map";
 import { moveCircle } from "./shared/physics";
-import { maxHpFor, moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
+import { moveSpeedFor, perkOf, respawnMsFor } from "./shared/perks";
 import { skillOf } from "./shared/skills";
 import { isCharge, weaponOf, type WeaponKind, type WeaponDef } from "./shared/weapons";
 import type { RankingRow } from "./shared/sim";
+import {
+  BUFF_INFO,
+  SWIFT_MULT,
+  maxHpForPlayer,
+  type BuffKey,
+  type GameMode,
+  type StageGoal,
+} from "./shared/rules";
+import { STORY_COUNT } from "./shared/story";
 import { Sfx } from "./audio";
 import { Input } from "./input";
-import { Net, type NetEventName, type NetStatus } from "./net";
+import { Net, type JoinExtra, type NetEventName, type NetStatus } from "./net";
 import { drawArcher, type ArcherPose } from "./render/character";
 import { OUT, circle, clamp01, ellipse, fillRR, mixColor } from "./render/draw";
 import { Particles } from "./render/particles";
+import { drawPickup } from "./render/pickups";
 import { skinOf } from "./render/skins";
 import { drawExplosion, drawProjectile, drawSwingArc, drawTurret } from "./render/weapons";
 import {
@@ -61,6 +71,24 @@ interface PlayerView {
   stunned: boolean;
   burning: boolean;
   dashing: boolean;
+  /** Stock lives left. -1 = infinite lives. */
+  lives: number;
+  /** Out of stock lives: spectating until the match ends. */
+  eliminated: boolean;
+  /** Story boss bot (more HP, bigger look). */
+  boss: boolean;
+  /** Pickup buffs active. */
+  power: boolean;
+  rapid: boolean;
+  swift: boolean;
+}
+
+interface PickupView {
+  kind: "item" | "health";
+  buff: string;
+  x: number;
+  y: number;
+  ttl: number;
 }
 
 interface ProjectileView {
@@ -93,9 +121,17 @@ interface StateView {
   timeLeft: number;
   phaseTotal: number;
   humans: number;
+  mode: string;
+  rulesText: string;
+  timerInfinite: boolean;
+  result: string;
+  endReason: string;
+  stageName: string;
+  goalText: string;
   players: Map<string, PlayerView>;
   projectiles: Map<string, ProjectileView>;
   turrets: Map<string, TurretView>;
+  pickups: Map<string, PickupView>;
 }
 
 interface Visual {
@@ -163,12 +199,35 @@ interface ChainFx {
   life: number;
 }
 
+export type ReplayKind = "retry" | "next" | "again";
+
+export interface MatchEndInfo {
+  outcome: "win" | "lose";
+  reason: string;
+  mode: GameMode;
+  /** Story stage index (0-based) or -1 outside story mode. */
+  stageIndex: number;
+}
+
 export interface GameUi {
   onStatus(status: NetStatus): void;
+  /** The player pressed Menu or left a finished match back to the title screen. */
+  onExit(): void;
+  /** Retry (story), Next (story) or Play again (PvE / custom). */
+  onReplay(kind: ReplayKind): void;
+  /** A non-online match ended: the title screen saves story progress here. */
+  onMatchEnd(info: MatchEndInfo): void;
 }
 
 interface RoundEndPayload {
   round: number;
+  ranking: RankingRow[];
+  winnerIds: string[];
+}
+
+interface MatchEndPayload {
+  outcome: "win" | "lose";
+  reason: string;
   ranking: RankingRow[];
   winnerIds: string[];
 }
@@ -252,12 +311,44 @@ export class Game {
   private bannerUntil = 0;
   private hintUntil = 0;
   private lastTouchClass = false;
+  /** Mode and story stage of the current room (from the join options). */
+  private mode: GameMode = "online";
+  private stageIndex = 0;
+  private seenPickups = new Set<string>();
 
   // HUD caches
-  private hudCache = { timer: "", round: "", hp: -1, hpColor: "", ko: -1, board: "", respawn: "", hints: "", next: "", perk: -1, weapon: -1, skill: "", touch: false };
+  private hudCache = {
+    timer: "",
+    round: "",
+    hp: -1,
+    hpColor: "",
+    ko: -1,
+    board: "",
+    respawn: "",
+    hints: "",
+    next: "",
+    perk: -1,
+    weapon: -1,
+    skill: "",
+    touch: false,
+    rules: "",
+    lives: "",
+    timedOut: false,
+  };
 
   // DOM
   private elHud = byId("hud");
+  private elRulesLine = byId("rulesLine");
+  private elLivesChip = byId("livesChip");
+  private elLivesText = byId("livesText");
+  private elMenuBtn = byId<HTMLButtonElement>("menuBtn");
+  private elMatchEnd = byId("matchEnd");
+  private elMeTitle = byId("meTitle");
+  private elMeSub = byId("meSub");
+  private elMeList = byId("meList");
+  private elMeBtns = byId("meBtns");
+  private elRespawnWait = byId("respawnWait");
+  private elRespawnOut = byId("respawnOut");
   private elRoundChip = byId("roundChip");
   private elTimerChip = byId("timerChip");
   private elTimerText = byId("timerText");
@@ -320,14 +411,32 @@ export class Game {
       onEvent: (type, payload) => this.onEvent(type, payload),
       onStatus: (status) => this.onStatus(status),
     });
+    this.elMenuBtn.addEventListener("click", () => {
+      this.sfx.unlock();
+      this.sfx.click();
+      void this.exitToMenu();
+    });
 
     window.addEventListener("resize", () => this.resize());
     this.resize();
   }
 
-  async join(name: string, skin: number, perk: number, weapon = 0, skill = 0): Promise<void> {
+  async join(name: string, skin: number, perk: number, weapon = 0, skill = 0, extra: JoinExtra = {}): Promise<void> {
     this.sfx.unlock();
-    await this.net.join(name, skin, perk, weapon, skill);
+    this.mode = extra.mode ?? "online";
+    this.stageIndex = extra.stage ?? 0;
+    await this.net.join(name, skin, perk, weapon, skill, extra);
+  }
+
+  /** Leave the current match and go back to the title screen. */
+  async exitToMenu(): Promise<void> {
+    this.attached = false;
+    this.input.setEnabled(false);
+    this.hideRoundEnd();
+    this.hideMatchEnd();
+    await this.net.leave();
+    this.elHud.classList.add("hidden");
+    this.ui.onExit();
   }
 
   /** Fire the skill button (the DOM button and the keyboard both call this). */
@@ -374,8 +483,14 @@ export class Game {
     this.hudCache.perk = -1;
     this.hudCache.weapon = -1;
     this.hudCache.skill = "";
+    this.hudCache.rules = "";
+    this.hudCache.lives = "";
+    this.hudCache.timer = "";
+    this.hudCache.timedOut = false;
+    this.seenPickups.clear();
     this.stateReady = false;
     this.hideRoundEnd();
+    this.hideMatchEnd();
     this.input.setEnabled(true);
     this.elHud.classList.remove("hidden");
     document.getElementById("title")?.classList.add("hidden");
@@ -400,11 +515,15 @@ export class Game {
     this.needSnap = true;
     this.hintUntil = this.time + 10;
     const myWeapon = weaponOf(me?.weapon ?? 0);
-    this.showBanner(
-      `Round ${state.round}`,
-      state.phase === "playing" ? `${myWeapon.name} is ready!` : "Next round is starting soon",
-      2200,
-    );
+    if (state.mode === "story" && state.stageName) {
+      this.showBanner(state.stageName, state.goalText || `${myWeapon.name} is ready!`, 2600);
+    } else {
+      this.showBanner(
+        `Round ${state.round}`,
+        state.phase === "playing" ? `${myWeapon.name} is ready!` : "Next round is starting soon",
+        2200,
+      );
+    }
   }
 
   private onStatus(status: NetStatus): void {
@@ -569,6 +688,25 @@ export class Game {
       }
       case "respawn":
         break;
+      case "pickup": {
+        const own = p.player === this.meId;
+        const kind = p.kind === "health" ? "health" : "item";
+        this.sfx.pickup(own, kind);
+        this.particles.sparkle(p.x, p.y - 24);
+        if (own) {
+          if (kind === "health") this.toast("Health +35", "gold");
+          else {
+            const info = BUFF_INFO[(p.buff as BuffKey) in BUFF_INFO ? (p.buff as BuffKey) : "power"];
+            this.toast(`${info.name}! ${info.blurb}`, "gold");
+          }
+        }
+        break;
+      }
+      case "matchEnd": {
+        this.sfx.roundEnd();
+        this.showMatchEnd(p as MatchEndPayload);
+        break;
+      }
       case "roundStart": {
         const round = Number(p.round) || 1;
         this.hideRoundEnd();
@@ -617,6 +755,71 @@ export class Game {
 
   private hideRoundEnd(): void {
     this.elRoundEnd.classList.add("hidden");
+  }
+
+  /** Win / lose screen for story, PvE and custom matches. */
+  private showMatchEnd(p: MatchEndPayload): void {
+    const ranking = Array.isArray(p.ranking) ? p.ranking : [];
+    const state = this.room?.state as unknown as StateView | undefined;
+    const mode = (state?.mode as GameMode | undefined) ?? this.mode;
+    const won = p.outcome === "win";
+    const stageName = state?.stageName ?? "";
+    if (mode === "story") {
+      this.elMeTitle.textContent = won ? "Stage cleared!" : "Try again!";
+      const reason = won
+        ? p.reason === "boss"
+          ? "The boss is down. Great fight!"
+          : p.reason === "knockouts"
+            ? "You reached the knockout goal."
+            : "You stayed on your feet to the end."
+        : p.reason === "lives"
+          ? "You ran out of lives."
+          : "Time ran out before you reached the goal.";
+      this.elMeSub.textContent = stageName ? `${stageName} - ${reason}` : reason;
+    } else {
+      this.elMeTitle.textContent = won ? "You win!" : "Match over";
+      this.elMeSub.textContent = won ? "You top the board. Nice shooting!" : "Good run. Try again?";
+    }
+    const medals = ["🥇", "🥈", "🥉"];
+    this.elMeList.innerHTML = ranking
+      .map((r, i) => {
+        const cls = r.id === this.meId ? "me" : r.bot ? "bot" : "";
+        const badge = i < 3 ? medals[i] : `${i + 1}`;
+        const wk = weaponOf(r.weapon ?? 0);
+        return `<li class="${cls}"><span class="rk">${badge}</span><span class="nm">${escapeHtml(r.name)}${r.id === this.meId ? " (you)" : ""}</span><span class="pk" style="color:${wk.color}">${escapeHtml(wk.name)}</span><span class="sc">${r.score}</span></li>`;
+      })
+      .join("");
+    const hasNext = mode === "story" && won && this.stageIndex + 1 < STORY_COUNT;
+    const btns: Array<{ kind: ReplayKind | "exit"; label: string; primary?: boolean }> = [];
+    if (mode === "story") {
+      if (hasNext) btns.push({ kind: "next", label: "NEXT STAGE", primary: true });
+      btns.push({ kind: "retry", label: won ? "REPLAY" : "RETRY", primary: !hasNext });
+    } else {
+      btns.push({ kind: "again", label: "PLAY AGAIN", primary: true });
+    }
+    btns.push({ kind: "exit", label: "MENU" });
+    this.elMeBtns.innerHTML = "";
+    for (const b of btns) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = b.primary ? "play" : "play ghost";
+      btn.textContent = b.label;
+      btn.dataset.act = b.kind;
+      btn.addEventListener("click", () => {
+        this.sfx.unlock();
+        this.sfx.click();
+        if (b.kind === "exit") void this.exitToMenu();
+        else this.ui.onReplay(b.kind);
+      });
+      this.elMeBtns.appendChild(btn);
+    }
+    this.elMatchEnd.classList.remove("hidden");
+    this.ui.onMatchEnd({ outcome: p.outcome, reason: p.reason, mode, stageIndex: this.stageIndex });
+  }
+
+  private hideMatchEnd(): void {
+    this.elMatchEnd.classList.add("hidden");
+    this.elMatchEnd.classList.remove("show");
   }
 
   // ------------------------------------------------------------------- layout
@@ -753,7 +956,7 @@ export class Game {
       my /= len;
     }
     const charging = this.attackingNow && isCharge(weaponOf(me.weapon));
-    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (charging ? DRAW_SLOW : 1);
+    const speed = PLAYER_SPEED * moveSpeedFor(me.perk) * (charging ? DRAW_SLOW : 1) * (me.swift ? SWIFT_MULT : 1);
     const pos = moveCircle(this.pred.x, this.pred.y, PLAYER_RADIUS, mx * speed * dt, my * speed * dt);
     this.pred.x = pos.x;
     this.pred.y = pos.y;
@@ -998,6 +1201,9 @@ export class Game {
 
     drawSea(ctx, view, this.time);
     drawIsland(ctx, this.time);
+    for (const pk of state.pickups.values()) {
+      drawPickup(ctx, pk.x, pk.y, pk.kind === "health" ? "health" : "item", pk.buff, this.time, pk.ttl);
+    }
 
     type Ent = { y: number; draw: () => void };
     const ents: Ent[] = [];
@@ -1015,10 +1221,10 @@ export class Game {
         // Fallen archers are drawn first so living ones walk in front.
         ents.push({
           y: -1000 + v.y,
-          draw: () => drawArcher(ctx, v.x, v.y, this.makePose(p, v, dead)),
+          draw: () => this.drawFighter(ctx, p, v, dead),
         });
       } else {
-        ents.push({ y: v.y + 6, draw: () => drawArcher(ctx, v.x, v.y, this.makePose(p, v, 0)) });
+        ents.push({ y: v.y + 6, draw: () => this.drawFighter(ctx, p, v, 0) });
         labels.push({ x: v.x, y: v.y, p, isMe });
       }
     }
@@ -1074,6 +1280,17 @@ export class Game {
         ctx.beginPath();
         ctx.arc(v.x, v.y - 38, 40 + Math.sin(this.time * 30) * 2, 0, Math.PI * 2);
         ctx.stroke();
+      }
+      if (p.power || p.rapid || p.swift) {
+        // Pickup buff dots orbit the fighter in the buff colour.
+        const cols: string[] = [];
+        if (p.power) cols.push(BUFF_INFO.power.color);
+        if (p.rapid) cols.push(BUFF_INFO.rapid.color);
+        if (p.swift) cols.push(BUFF_INFO.swift.color);
+        cols.forEach((col, ci) => {
+          const a = this.time * 3.4 + (ci * Math.PI * 2) / cols.length;
+          circle(ctx, v.x + Math.cos(a) * 36, v.y - 42 + Math.sin(a) * 22, 4.6, col, OUT, 1.8);
+        });
       }
       if (p.frozen) {
         ellipse(ctx, v.x, v.y + 2, 28, 10, "rgba(159,232,255,0.4)");
@@ -1178,7 +1395,7 @@ export class Game {
     // Respawn countdown ring over own dead archer
     const me = state.players.get(this.meId);
     const mv = this.visuals.get(this.meId);
-    if (me && mv && !me.alive && playing) {
+    if (me && mv && !me.alive && playing && !me.eliminated) {
       const total = Math.max(0.1, me.respawnIn);
       const frac = clamp01(1 - total / (respawnMsFor(me.perk) / 1000));
       ctx.save();
@@ -1204,6 +1421,19 @@ export class Game {
     this.drawOffscreenHints(ctx, state);
     this.drawCrosshair(ctx, me ?? null);
     this.drawTouchUi(ctx);
+  }
+
+  /** Draw an archer; the story boss is drawn a little bigger. */
+  private drawFighter(ctx: CanvasRenderingContext2D, p: PlayerView, v: Visual, dead: number): void {
+    if (!p.boss) {
+      drawArcher(ctx, v.x, v.y, this.makePose(p, v, dead));
+      return;
+    }
+    ctx.save();
+    ctx.translate(v.x, v.y);
+    ctx.scale(1.32, 1.32);
+    drawArcher(ctx, 0, 0, this.makePose(p, v, dead));
+    ctx.restore();
   }
 
   private makePose(p: PlayerView, v: Visual, dead: number): ArcherPose {
@@ -1451,13 +1681,32 @@ export class Game {
     const c = this.hudCache;
     const playing = state.phase === "playing";
 
+    // Pickup spawn sound when a new pickup appears on the field.
+    for (const key of state.pickups.keys()) {
+      if (!this.seenPickups.has(key)) {
+        this.seenPickups.add(key);
+        this.sfx.spawnDing();
+      }
+    }
+    for (const key of [...this.seenPickups]) {
+      if (!state.pickups.has(key)) this.seenPickups.delete(key);
+    }
+
+    // Rules line (timer, lives, spawns, bots, difficulty or the story goal)
+    const rulesText = state.rulesText || "";
+    if (rulesText !== c.rules) {
+      c.rules = rulesText;
+      this.elRulesLine.textContent = rulesText;
+      this.elRulesLine.classList.toggle("hidden", !rulesText);
+    }
+
     // Timer and round chip
-    const timer = fmtTime(state.timeLeft);
+    const timer = state.timerInfinite ? "∞" : fmtTime(state.timeLeft);
     if (timer !== c.timer) {
       c.timer = timer;
       this.elTimerText.textContent = timer;
     }
-    const low = state.timeLeft <= 10 && playing;
+    const low = !state.timerInfinite && state.timeLeft <= 10 && playing;
     this.elTimerChip.classList.toggle("low", low);
     this.elTimerChip.classList.toggle("intermission", !playing);
     const roundTxt = `ROUND ${state.round}`;
@@ -1508,8 +1757,20 @@ export class Game {
       }
     }
 
+    // Stock lives chip (hidden when the match uses infinite lives)
+    const livesKey = !me ? "none" : me.lives < 0 ? "inf" : `n${me.lives}:${me.eliminated ? "out" : "in"}`;
+    if (livesKey !== c.lives) {
+      c.lives = livesKey;
+      const showLives = !!me && me.lives >= 0;
+      this.elLivesChip.classList.toggle("hidden", !showLives);
+      this.elLivesChip.classList.toggle("out", !!me && me.eliminated);
+      if (showLives && me) {
+        this.elLivesText.textContent = me.eliminated ? "OUT" : "♥".repeat(Math.min(5, Math.max(0, me.lives))) + (me.lives > 5 ? `×${me.lives}` : "");
+      }
+    }
+
     // Health and KOs
-    const maxHp = maxHpFor(me?.perk ?? 0);
+    const maxHp = maxHpForPlayer(me?.perk ?? 0, !!me?.boss);
     const hp = me ? Math.round(me.hp) : 0;
     if (hp !== c.hp) {
       c.hp = hp;
@@ -1548,10 +1809,14 @@ export class Game {
       this.elBoardList.innerHTML = board;
     }
 
-    // Respawn message
+    // Respawn message (or "out of lives" when stock lives ran out)
     const dead = !!me && !me.alive && playing;
+    const outOfLives = dead && !!me && me.eliminated;
     this.elRespawn.classList.toggle("hidden", !dead);
-    if (dead && me) {
+    this.elRespawn.classList.toggle("out", outOfLives);
+    this.elRespawnWait.classList.toggle("hidden", outOfLives);
+    this.elRespawnOut.classList.toggle("hidden", !outOfLives);
+    if (dead && me && !outOfLives) {
       const sec = Math.max(0, me.respawnIn).toFixed(1);
       if (sec !== c.respawn) {
         c.respawn = sec;
@@ -1606,6 +1871,25 @@ function drawNamePlate(ctx: CanvasRenderingContext2D, x: number, y: number, p: P
   const label = p.name.length > 14 ? `${p.name.slice(0, 13)}…` : p.name;
   const w = Math.max(34, ctx.measureText(label).width + 16);
   fillRR(ctx, x - w / 2, top - 11, w, 21, 10.5, isMe ? "rgba(24,56,79,0.9)" : "rgba(24,56,79,0.62)");
+  if (p.boss) {
+    // Gold crown for the story boss.
+    const cy = top - 26;
+    ctx.fillStyle = "#FFD34E";
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - 12, cy + 8);
+    ctx.lineTo(x - 14, cy - 4);
+    ctx.lineTo(x - 5, cy + 2);
+    ctx.lineTo(x, cy - 8);
+    ctx.lineTo(x + 5, cy + 2);
+    ctx.lineTo(x + 14, cy - 4);
+    ctx.lineTo(x + 12, cy + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
   if (isMe) {
     ctx.strokeStyle = "#FFE066";
     ctx.lineWidth = 2.2;
@@ -1617,11 +1901,11 @@ function drawNamePlate(ctx: CanvasRenderingContext2D, x: number, y: number, p: P
   ctx.fillText(label, x, top + 0.5);
 
   // Mini health bar for everyone
-  const bw = 46;
-  const bh = 6.5;
+  const bw = p.boss ? 72 : 46;
+  const bh = p.boss ? 8 : 6.5;
   const by = top + 13;
   fillRR(ctx, x - bw / 2 - 1.5, by - 1.5, bw + 3, bh + 3, 4.5, "rgba(24,56,79,0.8)");
-  const frac = clamp01(p.hp / maxHpFor(p.perk));
+  const frac = clamp01(p.hp / maxHpForPlayer(p.perk, p.boss));
   if (frac > 0) {
     const col = frac > 0.55 ? "#7FE05A" : frac > 0.28 ? "#FFD34E" : "#FF6B5A";
     fillRR(ctx, x - bw / 2, by, Math.max(2, bw * frac), bh, 3.2, col);

@@ -2,7 +2,7 @@
 
 A bright, cheerful multiplayer bow-and-arrow arena game for the browser. Draw the bow. Aim true. Let it fly!
 
-Open the page, type a name, pick an archer, a weapon, a skill and a perk, and play. There are **44 weapons in 10 classes**, **5 active skills** and **6 perks**. Bots fill the arena, and they carry their own weapons, skills and perks too. Real players join the same room as they arrive. No login, no install.
+Open the page, pick a mode, type a name, pick an archer, a weapon, a skill and a perk, and play. There are **four modes** (Story, Online, PvE and Custom), **44 weapons in 10 classes**, **5 active skills** and **6 perks**. Bots fill the arena, and they carry their own weapons, skills and perks too. Power-up items and health pick-ups drop on the map when the rules allow. No login, no install.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Joemobetta/arrow-arena)
 
@@ -48,6 +48,76 @@ All screenshots come from the running game in a browser.
 | Phone title screen | Phone weapon picker | Phone in-game HUD with the touch hint |
 | --- | --- | --- |
 | ![Phone title screen](docs/screenshots/p1-picker-phone-top.webp) | ![Phone weapon picker in portrait](docs/screenshots/p1-picker-phone.webp) | ![Phone HUD with skill button and touch hint](docs/screenshots/p1-play-phone-hint.webp) |
+
+## Game modes (piece 2)
+
+After the title logo you pick a mode from four cards. Each card has a one-line description; the grid is 4 across on desktop and 2 x 2 in portrait on a phone. Every mode then opens a setup screen with a **‹ Modes** back button, your name, the mode options and the full weapon / skill / perk pickers.
+
+| Mode | What it is |
+| --- | --- |
+| **Story** | Play alone through 5 stages in order. Each stage has a name, an intro line and a clear goal. |
+| **Online** | The public arena: 2 minute rounds, infinite lives, items and health on, bots fill empty seats, other players can join. |
+| **PvE** | Play alone against bots. Pick the bot count (1 to 6) and the difficulty (Easy, Normal or Hard). 2 minute match, infinite lives, items and health on. |
+| **Custom** | Play a match with your own rules (below). |
+
+![Mode select on desktop](docs/screenshots/p2-desktop-modes.webp)
+
+### Custom match settings
+
+| Setting | Options | In the match |
+| --- | --- | --- |
+| **Match time** | Slider from Infinite to 1 hour (whole minutes, 0 to 60). Shown in words, for example "Infinite time" or "45 minutes". | ∞ on the clock for infinite time, otherwise the timer counts down. Time up ends the match: top score wins. |
+| **Lives** | Infinite lives, or stock lives from 1 to 10 (shared by you and the bots). Shown as "3 lives" or "∞ lives". | Stock lives show as hearts in the vitals bar. A knockout costs one life; at zero the fighter is out, stays down and spectates ("Out of lives - spectating") until the match ends. With stock lives the match also ends when one fighter is left standing. |
+| **Power-up items** | On / off toggle. | When on, a random buff orb drops on open ground every 9 s (first at 4 s, up to 3 on the map, each fades after 14 s): Power Up (+35% damage), Rapid Fire (40% shorter cooldown), Swift Feet (+30% speed) or Guard Bubble (40 point shield), each for 8 s. |
+| **Health pick-ups** | On / off toggle. | When on, a health pack drops every 11 s (first at 5 s): heals 35 HP. It stays on the ground at full HP. |
+| **Bots** | Slider from 0 to 6 bots. | Fixed bot count; the server adds exactly that many bots. |
+| **Bot difficulty** | Easy, Normal or Hard. | Hard bots aim tighter, think faster and dry-fire less; Easy bots are loose. |
+
+Pick-ups are drawn on the map with a coloured orb and a label (POWER UP, RAPID FIRE, SWIFT FEET, GUARD BUBBLE, HEALTH), they pulse, sparkle and play a spawn ding when they drop and a pickup sound when collected, with a toast that names the buff. With a toggle off, nothing of that kind ever drops. The live rules line under the HUD clock shows every rule in words (for example "Infinite time · 3 lives · items on · health off · 2 bots · Hard bots").
+
+![Custom match setup on desktop](docs/screenshots/p2-desktop-custom-setup.webp)
+
+![Custom match with infinite time, stock lives and pick-ups on the map](docs/screenshots/p2-desktop-custom-out.webp)
+
+### Story mode
+
+Five stages in order, each one fight against bots:
+
+| # | Stage | Goal | Time | Lives | Bots |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Sunny Shore | Knock out 3 scouts | 90 s | 3 | 3 Easy (pistol, sword, bow) |
+| 2 | Bouncy Meadow | Survive 45 seconds without going down | 45 s | 1 | 3 Normal (boomerang, bouncy ball, chakram) |
+| 3 | Blast Yard | Knock out 5 rivals | 100 s | 3 | 4 Normal (launchers and bombs) |
+| 4 | Storm Tower | Survive 60 seconds against hard bots | 60 s | 2 | 3 Hard (elemental weapons) |
+| 5 | Crown of Crag | Knock out Captain Crag, the boss | 120 s | 3 | 2 Hard side bots + the boss |
+
+- **Captain Crag** is a boss bot with **300 HP**, a bazooka, one life and a gold crown; his HP bar is drawn above him. When he is down the stage is cleared.
+- Stage cards show the stage number, name, goal and a tag (NEXT, LOCKED, CLEARED). A finished stage stays finished: cleared stage ids are stored in the browser (`localStorage`, key `arrow-arena-story`) and the Story card shows "1 / 5 stages cleared". Only the next stage is open; a cleared stage can be replayed.
+- The win and lose screens show the stage name, the reason, the ranking and the buttons: **NEXT STAGE** and **REPLAY** after a win, **RETRY** after a loss, plus **MENU**. Custom and PvE matches end on a **You win! / Match over** screen with **PLAY AGAIN** and **MENU**.
+
+![Story stage list on desktop](docs/screenshots/p2-desktop-story-setup.webp)
+
+![Stage cleared screen](docs/screenshots/p2-desktop-story-cleared.webp)
+
+### PvE setup
+
+![PvE setup with bot count and difficulty](docs/screenshots/p2-desktop-pve-setup.webp)
+
+### Phone (390 x 844 portrait, touch controls)
+
+| Mode select | Custom setup | Story stages | In a custom match |
+| --- | --- | --- | --- |
+| ![Mode cards on a phone](docs/screenshots/p2-phone-modes.webp) | ![Custom settings on a phone](docs/screenshots/p2-phone-custom-setup.webp) | ![Story stage list on a phone](docs/screenshots/p2-phone-story.webp) | ![Phone HUD with rules line, lives hearts and raised SKILL button](docs/screenshots/p2-phone-custom-play.webp) |
+
+### Who sets the rules
+
+The server sets the rules for every room from the room type and the options of the client that created it (`rulesForRoom` in `server/rooms/ArenaRoom.ts`):
+
+- `arena` is the shared Online room (`joinOrCreate`). Its rules are always the online rules.
+- `story`, `pve` and `custom` are fresh rooms made per match (`create`), with one player for story and PvE and up to 8 in custom.
+- Client input is cleaned on the server (`sanitizeCustom`, `sanitizePve`, `stageIndex`): timers, lives and bot counts are clamped to their ranges, unknown difficulties fall back to Normal, and bad stage ids fall back to stage 1.
+- A client that joins a custom room that is already running cannot change its rules: join options are only read when the room is created, and there is no rule-change message. Story and PvE rooms refuse a second player.
+- Every rule (timer, lives, spawns, bots, difficulty, story goal, boss weapon, stage name) lives in the shared `MatchRules` object inside `ArenaSim`, so the simulation, the synced room state (`mode`, `rulesText`, `timerInfinite`, `stageName`, `goalText`, `pickups`), the HUD and the tests all read the same source.
 
 ## Loadout: weapon, skill and perk
 
@@ -150,8 +220,9 @@ No weapon clearly dominates. Each one is tuned to land near the damage of its cl
 - Every archer has **100 HP** (120 with Sturdy).
 - **Base bow (Recruit Bow):** a full-draw arrow does **38** damage, so three full-draw hits knock out a base archer. Shots fly at **2200 units/s** at full draw (1100 at the smallest draw), about twice the old speed, and reach 1500 units. Spread is tight (0.012 rad).
 - **Generous hit detection:** a shot hits an archer 38 units from the shot's line (20 player radius + 6 shot radius + 12 bonus), 46 with Wide Tip. Shots are simulated on the server, so a hit that lands on your screen lands on the server too.
-- A round lasts **2 minutes**. Most knockouts wins the round. After 8 seconds of scoreboard, a new round starts on its own.
-- **Knockout:** you go down, you respawn after 3.5 seconds (2.1 with Second Wind) with 1.6 seconds of protection.
+- A round lasts **2 minutes** in Online and PvE. In Custom the length is set by the match time slider (Infinite to 1 hour); in Story each stage has its own time. In Online, most knockouts wins the round, then 8 seconds of scoreboard and a new round starts. In PvE and Custom the match ends once and shows the result.
+- **Knockout:** with infinite lives you go down and respawn after 3.5 seconds (2.1 with Second Wind) with 1.6 seconds of protection. With stock lives each knockout costs one life, and a fighter at zero lives is out for the rest of the match.
+- **Pick-ups:** power-up items (35% more damage, 40% shorter cooldown, 30% more speed, or a 40 point shield for 8 s) and health packs (35 HP) drop at random open spots on a timer when the rules allow.
 - **No attacking while knocked out.** Each weapon has its own cooldown; drawing a charge bow slows you down.
 - Walls and rocks stop shots (some bounce off walls). Bushes are soft cover and just for show.
 - Explosions hurt the shooter too, up to a capped share of the splash damage.
@@ -191,7 +262,7 @@ PORT=8080 npm start  # or pick another port
 | `npm run dev` | Game server + Vite dev server with hot reload |
 | `npm run build` | Builds the browser client into `dist/` |
 | `npm start` | Runs the production server (needs `npm run build` first) |
-| `npm test` | Runs the Vitest suite (simulation, weapons, skills, room and balance tests) |
+| `npm test` | Runs the Vitest suite (simulation, weapons, skills, modes and custom rules, story stages, rooms and balance tests) |
 | `npm run balance` | Runs the bot balance report across all 44 weapons (`-- 4` for more rounds, `--strict` to fail when off target) |
 | `npm run typecheck` | TypeScript check, no emit |
 
@@ -283,34 +354,39 @@ On any Node host, use the same three things as on Render: build `npm install --i
 src/shared/      game rules shared by client and server (no Colyseus, no DOM)
   constants.ts   tuning numbers (speeds, damage, timers, sizes)
   weapons.ts     the 44 weapons in 10 classes: stats, mechanics, tags and card labels
+  rules.ts       modes, MatchRules, custom/PvE cleaning, bot difficulty, pickup constants, rules text in words
+  story.ts       the 5 story stages: names, intros, goals, timers, lives, bot weapons and the boss
   skills.ts      the 5 active skills: blurbs, cooldowns and the numbers they use
   perks.ts       the 6 perks: names, blurbs, colours and the small stat changes they make
   map.ts         arena layout: stone blocks, rocks, bushes, spawn points
   physics.ts     circle vs. walls, raycast, line of sight
-  sim.ts         ArenaSim: the authoritative game simulation (humans, bots, shots, melee, explosions, skills, statuses, turrets, rounds, scores)
+  sim.ts         ArenaSim: the authoritative game simulation (humans, bots, shots, melee, explosions, skills, statuses, turrets, pick-ups and buffs, stock lives, story goals, mode end, rounds, scores)
 server/
   index.ts       starts the server on PORT (default 2567)
-  app.ts         Express app: Colyseus matchmaking + WebSocket + static dist/ + SPA fallback + /health
-  rooms/ArenaRoom.ts   Colyseus room: join, leave, reconnect, 60 Hz tick, 20 Hz state sync, events
-  rooms/ArenaState.ts  synced schema: ArenaState, PlayerState (weapon, skill, shield, statuses), ProjectileState, TurretState
+  app.ts         Express app: Colyseus matchmaking (arena, story, pve, custom rooms) + WebSocket + static dist/ + SPA fallback + /health
+  rooms/ArenaRoom.ts   Colyseus room: per-room rules (rulesForRoom), join, leave, reconnect, 60 Hz tick, 20 Hz state sync, events
+  rooms/ArenaState.ts  synced schema: ArenaState (mode, rulesText, timerInfinite, stageName, goalText, result), PlayerState (weapon, skill, shield, lives, eliminated, boss, buffs), ProjectileState, TurretState, PickupState
 src/             browser client (TypeScript + HTML canvas)
-  main.ts        title screen, name / archer / weapon / skill / perk pickers, join flow, rejoin screen
-  game.ts        game loop, input to server, own-player prediction, smoothing, HUD, skill button, effects
-  net.ts         thin Colyseus SDK wrapper (join, reconnection, events)
+  main.ts        mode select, setup step with per-mode options, name / archer / weapon / skill / perk pickers, story progress save, join flow, replay
+  game.ts        game loop, input to server, own-player prediction, smoothing, HUD, rules line, lives hearts, boss and pick-up drawing, skill button, effects, match end screens
+  net.ts         thin Colyseus SDK wrapper (join or create per mode, reconnection, events: pickups, match end)
   input.ts       keyboard, mouse and touch controls (move, attack, skill)
   audio.ts       small WebAudio sound effects made with oscillators (no audio files)
   render/        original canvas art: characters, weapons, projectiles, arena, skins, title scene, particles, minimap
     weapons.ts   drawn weapon shapes, icons, projectiles, swing arcs, explosions, turrets
-  style.css      title, weapon/skill/perk cards, HUD, skill button and overlay styles (desktop and phone)
+    pickups.ts   drawn power-up orbs and health packs with labels, pulsing rings and sparkles
+  style.css      mode cards, setup options (sliders, segmented buttons, toggles, stage cards), HUD, pick-ups, match end and overlay styles (desktop and phone)
 scripts/
   balance.ts     balance runner: bot mirror rounds and class race rounds across all 44 weapons
-src/shared/ is imported by both sides; tests/ holds Vitest tests for the simulation, weapons, room server and balance
+src/shared/ is imported by both sides; tests/ holds Vitest tests for the simulation, weapons, modes and rooms, room server and balance
 docs/            research notes and screenshots
 ```
 
 ### How it fits together
 
-- **Server is the boss.** The server room runs `ArenaSim` at 60 ticks per second. Clients send only what they intend to do (move direction, aim angle, holding attack, and a skill counter). The server decides where players are, whether a shot, swing or explosion hits, damage, statuses, knockouts, scores and round changes. All projectiles are simulated on the server. A client cannot fake a hit or a score.
+- **Server is the boss.** The server room runs `ArenaSim` at 60 ticks per second. Clients send only what they intend to do (move direction, aim angle, holding attack, and a skill counter). The server decides where players are, whether a shot, swing or explosion hits, damage, statuses, knockouts, scores, pick-up drops and pick-ups, lives and match end. All projectiles are simulated on the server. A client cannot fake a hit or a score.
+- **Rules come from the room.** The room type and the creator's cleaned options set `MatchRules` (mode, timer, lives, spawns, bot count, difficulty, story goal). The same rules drive the simulation, the synced state and the HUD rules line. Joiners can never change them.
+- **Match end.** Online rooms keep the repeating rounds (round end, 8 s scoreboard, next round). Story, PvE and custom rooms end once with a `matchEnd` event (outcome, reason, ranking); the client shows the result screen with Retry, Next (story) or Play Again and Menu.
 - **Weapons, skills and perks are server-side rules.** The client sends the weapon, skill and perk (index or key) with the join request. The server cleans the values, stores them on the player, and applies them inside the shared simulation: weapon stats and mechanics, skill cooldown and effect, perk bonuses. The client's own-player prediction uses the same shared speed helper, so movement still feels instant.
 - **Skill input.** The client counts skill presses (`skillSeq`). The server triggers the skill only when that counter changes, and only when the cooldown is ready.
 - **State sync.** Every 50 ms the room copies the sim state into a Colyseus schema (`ArenaState`): players (with weapon, skill, shield and status fields), projectiles, turrets, health, charge, round timer, leaderboard. The client reads `room.state` each frame.
@@ -333,10 +409,12 @@ npm run typecheck
 
 - `tests/sim.test.ts` (22 tests): shot hits and knockouts, full draw vs. weak draw, cover blocking shots, cooldown, respawn and spawn protection, round timer and round end, ranking, bot fill counts, reconnect grace, bots shooting and moving. Perk tests: perk table sanity, Swift speed, Quick Draw draw speed and full-power shot, Sturdy HP and extra hit, Long Shot range, Second Wind respawn time, Wide Tip hit radius, bots picking a mix of perks, and the 30 round mixed-perk balance test.
 - `tests/weapons.test.ts` (19 tests): weapon table rules (44 weapons, 10 classes, unique keys, valid damage and cooldown), every weapon deals damage in a bot round, and one test for each mechanic: pierce, twin fan, wall bounce, lobbed fuse, sticky, cluster children, splash with capped self-damage, chain lightning, burn damage over time, freeze slow, stun, knockback, lifesteal, boomerang return, melee swing arc and reach. Skill tests: dash (speed, i-frames, cooldown), shield soak, reflect sends a shot back, mend heal, sentry turret shoots, cooldown blocks reuse. Bot loadout test: bots get a rotating mix of weapons, skills and perks and trigger skills.
-- `tests/room.test.ts` (7 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires a shot and the hit/score flow works, a client that leaves is replaced by a bot, the room keeps the weapon, skill and perk a player picked, cleans bad values, and gives bots a mix. New: a client with a gun fires while holding attack, and a skill press triggers on the server and starts the cooldown.
+- `tests/room.test.ts` (8 tests): real Colyseus clients joining an `ArenaRoom`: solo player gets 5 bots, a second human gets 4 bots, movement commands move the player on the server, a full-draw release fires a shot and the hit/score flow works, a client that leaves is replaced by a bot, the room keeps the weapon, skill and perk a player picked, cleans bad values, and gives bots a mix. New: a client with a gun fires while holding attack, and a skill press triggers on the server and starts the cooldown.
+- `tests/modes.test.ts` (23 tests): custom settings cleaning and clamping, timer words and rules text, custom timer end (win, lose, infinite never ends, online still repeats rounds), stock lives (lose one life and respawn, out at zero and spectate, match ends with one fighter left, killing the last bot wins), spawns off (no pick-ups for 40 s), items on a timer with open spots and a cap of 3, health on a timer only when on, each buff (power, rapid, swift, guard) with its numbers, health heal of 35 and skip at full HP, pick-up expiry, fixed bot count vs. auto-fill, difficulty table and Hard bots out-hitting Easy bots, PvE timer win/lose, and the story flow: five stages, knockout win and time loss, survive win and loss, boss HP/one life/boss win, side bots, no respawn for the boss and a boss-stage time loss.
+- `tests/rooms-modes.test.ts` (5 tests): real Colyseus rooms for each mode: a custom room with infinite time, stock lives, fixed bots and items on drops an item and never health; a joiner with different settings cannot change the rules; a custom room with both spawn toggles off and a 1 minute timer drops nothing for 5.6 s; a PvE room uses the picked bot count and difficulty, spawns on, refuses a second player and clamps 99 bots to 6; story rooms give stage 2 its survive goal and the last stage a 300 HP Captain Crag with 3 lives for the hero; the online room still uses the online rules.
 - `tests/balance.test.ts` (1 test): 2 rounds per weapon across all 44 weapons; every weapon does more than 80 damage and at least 0.2 knockouts per bot-round, and lands within 0.6x to 1.45x of its class damage mean.
 
-Last run on the build machine: 4 test files, 50 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band.
+Last run on the build machine: 6 test files, 78 tests passed, `npm run typecheck` passed, and `npm run build` passed. `npm run balance -- 4` also passed: all 44 weapons in the 68% to 140% band (the default simulation used for balance is unchanged: no spawns, Normal bots, 2 minute rounds).
 
 ### What was checked in a real browser
 
@@ -347,8 +425,25 @@ Last run on the build machine: 4 test files, 50 tests passed, `npm run typecheck
 - **Touch input:** a synthetic touch drag on the right side set the aim angle and fired the weapon while held; tapping the SKILL button popped a 60 HP Bubble Shield and started the 12 s cooldown.
 - Earlier checks still pass: PLAY joins 1 human + 5 bots, keyboard movement, mouse aim, bots damaging the player, and two browser tabs in the same room.
 
+### Piece 2 browser checks (modes, custom rules, story, pick-ups)
+
+Checked in the same way, in the running game on this build (local server, Chromium browser):
+
+- **Mode select (desktop 1280 x 800):** four cards with descriptions and a progress pill on Story; cards open each setup screen; the **‹ Modes** back button returns to the cards; no sideways scroll.
+- **Custom setup:** the timer slider showed "Infinite time" at 0 and the ends read Infinite / 1 hour; stock lives showed a 1 to 10 slider and "3 lives"; both toggles, bots slider and difficulty buttons worked; the summary line read "Infinite time · 3 lives · items on · health on · 2 bots · Hard bots".
+- **Custom match, infinite time + stock lives (2 Hard bots):** HUD showed ∞ on the clock, the rules line `Infinite time · 3 lives · items on · health on · 2 bots · Hard bots`, three hearts and a counting round. A knock-out took a life (hearts 3 to 1) and respawned the fighter; at zero lives the chip switched to OUT, the message "Out of lives - spectating" appeared, and the match kept running with the fighter down. When one bot was left, the **Match over** screen appeared with the ranking and PLAY AGAIN / MENU.
+- **Pick-ups:** in a custom match with no bots, orbs and health packs dropped at random open spots about 4 to 5 s in. Walking the fighter onto an orb fired the pickup event, showed the toast ("Power Up! Shots do 35% more damage for 8 s." and "Swift Feet! Move 30% faster for 8 s."), removed the orb and turned on the buff flag on the player. A health pack at full HP stayed on the ground.
+- **PvE:** setup showed 2 bots and Easy; the match had 2 Easy bots, a 2:00 clock counting down, no lives chip, an item pickup dropped at 4 s and the SKILL button was present.
+- **Story:** stage list showed 5 stages with goals, NEXT / LOCKED tags, the intro and goal line; stage 1 started with "Knock out 3 scouts in 90 seconds · 3 lives", 1:30 on the clock, three hearts and 3 bots. The win result (fed to the client as the server's `matchEnd` payload) showed "Stage cleared!" with NEXT STAGE / REPLAY / MENU and wrote `{"cleared":["shore"]}` to localStorage; NEXT STAGE started Stage 2 (0:45, 1 life, survive goal, 3 bots). Losing stage 2 showed "Try again!" with RETRY / MENU. After a page reload the Story card read "1 / 5 stages cleared", Sunny Shore was CLEARED, Bouncy Meadow was NEXT and open, the rest were LOCKED.
+- **Online:** setup note, join gave 1 human + 5 bots, 1:59 clock counting, rules line `2 minutes · ∞ lives · items on · health on · bots fill`, no lives chip, SKILL button present.
+- **Phone size (390 x 844 portrait, touch controls on):** mode cards in 2 x 2; custom setup fits the width (no element past the screen edge, sliders 295 px, segmented buttons 145 / 94 px); story stage list fits; in a custom match the rules line wraps in two lines and stays clear of the minimap and leaderboard, the perk and weapon chips sit below it, the touch hint below them, three hearts show in the vitals bar, and the SKILL button was raised so it no longer overlaps the lives chip. PvE and Story also started at this size.
+- **Piece 1 regression:** all four mode pickers still show 44 weapons, 5 skills and 6 perks; the SKILL button and the touch hint are unchanged; desktop and phone layouts of the loadout pickers are intact.
+- Two layout bugs found and fixed during these checks: the setup panel widened to 700 px on a 390 px phone (the step wrappers now fill the title column), and on touch the SKILL button overlapped the new lives chip (it now sits higher). The desktop key hint also moved above the vitals bar.
+
 ### What was not checked in a real browser
 
+- Winning a story stage by actually fighting through it in the browser, and a full PvE or custom match played to the end by hand. Stage wins and losses, boss knockouts, timer ends and stock-lives endings are covered by the simulation and room tests; the browser check fed the client the server's win payload to view the win screen and the save.
+- A health pack picked up while hurt in the browser (the heal of 35 HP is covered by the simulation test), and pick-ups in an Online round with other real players.
 - A physical phone and real finger touches. The phone layouts and touch input were checked with a 390 x 844 viewport and synthetic touch (pointer) events in a desktop browser, not on real hardware.
 - Every one of the 44 weapons by hand in the browser. Four weapons were played in the browser (Bazooka, Assault Rifle, Katana and bots with bows/melee); the rest are covered by the automated weapons and balance tests, which run every weapon with bots.
 - A clean knockout of another human by the scripted browser test, and real Wi-Fi drops / the reconnect overlay.
@@ -371,7 +466,11 @@ Last run on the build machine: 4 test files, 50 tests passed, `npm run typecheck
 | Shot stick time in a wall | 3.2 s |
 | Splash self-damage | Up to 15% to 40% of the splash damage, depending on the weapon |
 | Respawn | 3.5 s (2.1 s with Second Wind), plus 1.6 s protection |
-| Round | 2 minutes, then 8 s scoreboard |
+| Round | 2 minutes, then 8 s scoreboard (Online and PvE); Custom 0 to 60 minutes and Story stages 45 s to 120 s |
+| Stock lives | Off in Online and PvE; Custom 1 to 10; Story 1 to 3 |
+| Pick-ups | Item first at 4 s then every 9 s; health first at 5 s then every 11 s; fade after 14 s; at most 3 per kind; heal 35 HP; buffs last 8 s; pickup radius 18 |
+| Bot difficulty | Easy / Normal / Hard: aim error x1.8 / x1 / x0.55, think time x1.45 / x1 / x0.65, dry-fire pause x1.5 / x1 / x0.55 (Normal is the balance baseline) |
+| Boss | Captain Crag: 300 HP (3x), bazooka, 1 life |
 | Room size | Up to 8 humans; bots fill to 6 total (at least 4, at most 6 bots) |
 | Reconnect window | 12 s |
 
@@ -388,11 +487,11 @@ We looked at a few existing arrow .io games before building (Arrow.io, Archers.i
 
 ## What to add next
 
-1. **Progression (pieces 2 and 3 of the plan)**: level up, a skill tree, saved progress that continues across visits, stages and more maps, and power-ups that drop in the arena. None of these are built yet; piece 1 only covers combat, weapons, skills, pickers and balance.
+1. **Progression (piece 3 of the plan)**: level up, a skill tree and a fuller save that carries progress across visits and modes. Piece 2 already ships the modes, custom rules, story stages, browser story save, pick-ups and bot difficulty; piece 3 adds levels and the skill tree.
 2. **More arenas**: a beach with palm cover, a night harbor with lanterns, a windy cliff with jump pads.
-3. **Team mode** (3v3) and short first-to-15-knockout matches for faster games, plus a "time limited" score-hunt mode as in the original .io games.
+3. **Team mode** (3v3) and first-to-N-knockout matches; custom matches now cover the old "time limited" score-hunt idea.
 4. **Ranked or daily leaderboard**: a small server-side board of the best knockout counts per day. No login needed: keep the name on the device.
-5. **Better bots**: difficulty levels (easy, normal, hard) and a few bot habits (hold a lane, flank, back off when low). Bots already use every weapon type and all five skills.
+5. **Better bots**: a few more bot habits (hold a lane, flank, back off when low). Bots already use every weapon type and all five skills, and PvE/custom offer Easy, Normal and Hard.
 6. **More perks and weapons** as the roster grows, and a "random loadout" button for quick play.
 7. **Phone polish**: a bigger draw ring on small screens and a long-press tooltip on cards.
 8. **A real domain**: the game already has a permanent public URL on Render (https://arrow-arena-us34.onrender.com). Next: point your own domain at it, or move to a paid instance so it never sleeps.

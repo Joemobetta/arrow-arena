@@ -7,8 +7,11 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#2E9BD6" />
-    <meta name="description" content="Arrow Arena - a bright, cheerful multiplayer arena shooter with 44 weapons, skills and perks." />
-    <title>Arrow Arena - Pick a weapon. Let it fly!</title>
+    <meta
+      name="description"
+      content="Arrow Arena - a bright, cheerful multiplayer arena shooter with 44 weapons, 5 skills, 6 perks, story mode, PvE and custom matches."
+    />
+    <title>Arrow Arena - Pick a mode. Pick a weapon. Let it fly!</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -23,7 +26,7 @@
     <!-- Game canvas -->
     <canvas id="game" aria-label="Arrow Arena game field"></canvas>
 
-    <!-- Title / join screen -->
+    <!-- Title / mode select / setup screen -->
     <div id="title" class="overlay">
       <div class="title-wrap">
         <div class="logo" aria-label="Arrow Arena">
@@ -39,64 +42,122 @@
           <span class="logo-word w1">Arrow</span>
           <span class="logo-word w2">Arena</span>
         </div>
-        <p class="tagline">Pick a weapon. Pick a skill. Let it fly!</p>
+        <p class="tagline">Pick a mode. Pick a weapon. Let it fly!</p>
 
-        <div class="panel">
-          <div class="top-row">
-            <canvas id="skinPreview" width="264" height="300" aria-label="Your fighter"></canvas>
-            <div class="form">
-              <label for="nameInput">Fighter name</label>
-              <input id="nameInput" maxlength="14" placeholder="Type a name" autocomplete="off" autocapitalize="off" spellcheck="false" />
-              <div class="look-row">
-                <button id="lookPrev" class="mini" type="button" aria-label="Previous look">‹</button>
-                <span id="lookName">Sunny Scout</span>
-                <button id="lookNext" class="mini" type="button" aria-label="Next look">›</button>
-              </div>
-              <button id="playBtn" class="play" type="button">PLAY</button>
-              <div id="joinError" class="error hidden"></div>
+        <!-- Step 1: mode select -->
+        <div id="modeStep">
+          <div class="panel mode-panel">
+            <div class="mode-title">Choose a mode</div>
+            <div id="modeGrid" class="mode-grid" role="group" aria-label="Game mode">
+              <button type="button" class="mode-card" data-mode="story" style="--mc: #FFB03D">
+                <canvas class="mode-icon" width="96" height="96" aria-hidden="true"></canvas>
+                <b>Story</b>
+                <span>Play alone through 5 stages in order.</span>
+                <em id="storyProgress">0 / 5 stages cleared</em>
+              </button>
+              <button type="button" class="mode-card" data-mode="online" style="--mc: #7FD8F5">
+                <canvas class="mode-icon" width="96" height="96" aria-hidden="true"></canvas>
+                <b>Online</b>
+                <span>Play with other people in the public arena.</span>
+                <em>Bots fill empty seats · 2 minute rounds</em>
+              </button>
+              <button type="button" class="mode-card" data-mode="pve" style="--mc: #A6E36B">
+                <canvas class="mode-icon" width="96" height="96" aria-hidden="true"></canvas>
+                <b>PvE</b>
+                <span>Play alone against bots. Pick the difficulty.</span>
+                <em>Choose bot count and Easy, Normal or Hard</em>
+              </button>
+              <button type="button" class="mode-card" data-mode="custom" style="--mc: #F5A6E3">
+                <canvas class="mode-icon" width="96" height="96" aria-hidden="true"></canvas>
+                <b>Custom</b>
+                <span>Play a match with your own rules.</span>
+                <em>Time, lives, spawns, bots and difficulty</em>
+              </button>
             </div>
           </div>
-
-          <div class="loadout">
-            <div class="perk-box weapon-box">
-              <div class="perk-title">Weapon <span id="weaponCount">Pick one of 44 weapons for this round</span></div>
-              <div id="weaponTabs" class="wtabs" role="tablist" aria-label="Weapon class"></div>
-              <div id="weaponGrid" class="weapon-grid" role="radiogroup" aria-label="Weapon"></div>
-              <div id="weaponBlurb" class="weapon-blurb"></div>
+          <div class="howto">
+            <div class="how-desktop">
+              <span><b>WASD</b> or arrows: move</span>
+              <span><b>Mouse</b>: aim</span>
+              <span><b>Hold click</b>: charge, fire or swing</span>
+              <span><b>Q</b> or right click: skill</span>
             </div>
-
-            <div class="two-col">
-              <div class="perk-box skill-box">
-                <div class="perk-title">Skill <span>One active ability with a cooldown</span></div>
-                <div id="skillGrid" class="skill-grid" role="radiogroup" aria-label="Skill"></div>
-              </div>
-              <div class="perk-box perk-box-small">
-                <div class="perk-title">Perk <span>One small edge for the round</span></div>
-                <div id="perkGrid" class="perk-grid" role="radiogroup" aria-label="Perk"></div>
-              </div>
+            <div class="how-touch">
+              <span><b>Left thumb</b>: move</span>
+              <span><b>Right thumb</b>: hold to aim and attack</span>
+              <span><b>SKILL</b> button: use your skill</span>
             </div>
           </div>
+          <div class="title-tools">
+            <button id="touchToggle" class="pill-btn" type="button">Touch controls: off</button>
+            <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
+          </div>
+          <p class="foot">44 weapons · 5 skills · 6 perks · story, online, PvE and custom · no login needed</p>
         </div>
 
-        <div class="howto">
-          <div class="how-desktop">
-            <span><b>WASD</b> or arrows: move</span>
-            <span><b>Mouse</b>: aim</span>
-            <span><b>Hold click</b>: charge, fire or swing</span>
-            <span><b>Q</b> or right click: skill</span>
-          </div>
-          <div class="how-touch">
-            <span><b>Left thumb</b>: move</span>
-            <span><b>Right thumb</b>: hold to aim and attack</span>
-            <span><b>SKILL</b> button: use your skill</span>
-          </div>
-        </div>
+        <!-- Step 2: mode setup + loadout -->
+        <div id="setupStep" class="hidden">
+          <div class="panel">
+            <div class="setup-bar">
+              <button id="backBtn" class="back-btn" type="button">‹ Modes</button>
+              <div class="setup-head"><b id="modeName">Online</b><span id="modeDesc">Play with other people in the public arena.</span></div>
+            </div>
+            <div class="top-row">
+              <canvas id="skinPreview" width="264" height="300" aria-label="Your fighter"></canvas>
+              <div class="form">
+                <label for="nameInput">Fighter name</label>
+                <input id="nameInput" maxlength="14" placeholder="Type a name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+                <div class="look-row">
+                  <button id="lookPrev" class="mini" type="button" aria-label="Previous look">‹</button>
+                  <span id="lookName">Sunny Scout</span>
+                  <button id="lookNext" class="mini" type="button" aria-label="Next look">›</button>
+                </div>
+                <button id="playBtn" class="play" type="button">PLAY</button>
+                <div id="joinError" class="error hidden"></div>
+              </div>
+            </div>
 
-        <div class="title-tools">
-          <button id="touchToggle" class="pill-btn" type="button">Touch controls: off</button>
-          <button id="titleMute" class="pill-btn" type="button">Sound: on</button>
+            <div id="modeOptions" class="mode-options"></div>
+
+            <div class="loadout">
+              <div class="perk-box weapon-box">
+                <div class="perk-title">Weapon <span id="weaponCount">Pick one of 44 weapons for this round</span></div>
+                <div id="weaponTabs" class="wtabs" role="tablist" aria-label="Weapon class"></div>
+                <div id="weaponGrid" class="weapon-grid" role="radiogroup" aria-label="Weapon"></div>
+                <div id="weaponBlurb" class="weapon-blurb"></div>
+              </div>
+
+              <div class="two-col">
+                <div class="perk-box skill-box">
+                  <div class="perk-title">Skill <span>One active ability with a cooldown</span></div>
+                  <div id="skillGrid" class="skill-grid" role="radiogroup" aria-label="Skill"></div>
+                </div>
+                <div class="perk-box perk-box-small">
+                  <div class="perk-title">Perk <span>One small edge for the round</span></div>
+                  <div id="perkGrid" class="perk-grid" role="radiogroup" aria-label="Perk"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="howto">
+            <div class="how-desktop">
+              <span><b>WASD</b> or arrows: move</span>
+              <span><b>Mouse</b>: aim</span>
+              <span><b>Hold click</b>: charge, fire or swing</span>
+              <span><b>Q</b> or right click: skill</span>
+            </div>
+            <div class="how-touch">
+              <span><b>Left thumb</b>: move</span>
+              <span><b>Right thumb</b>: hold to aim and attack</span>
+              <span><b>SKILL</b> button: use your skill</span>
+            </div>
+          </div>
+          <div class="title-tools">
+            <button id="touchToggle2" class="pill-btn" type="button">Touch controls: off</button>
+            <button id="titleMute2" class="pill-btn" type="button">Sound: on</button>
+          </div>
+          <p class="foot">44 weapons · 5 skills · 6 perks · power-ups and health drop when the rules allow</p>
         </div>
-        <p class="foot">2 minute rounds · 100 HP · 44 weapons · 5 skills · 6 perks · bots fill the room · no login needed</p>
       </div>
     </div>
 
@@ -106,7 +167,9 @@
         <div class="chip" id="roundChip">ROUND 1</div>
         <div class="chip" id="timerChip"><span id="timerText">2:00</span></div>
         <button class="chip icon" id="muteBtn" type="button" aria-label="Toggle sound">🔊</button>
+        <button class="chip icon" id="menuBtn" type="button" aria-label="Leave match and go back to the menu">MENU</button>
       </div>
+      <div id="rulesLine" class="hidden"></div>
       <div id="toasts" aria-live="polite"></div>
 
       <div id="board">
@@ -120,6 +183,7 @@
           <span id="hpText">100</span>
         </div>
         <div id="koChip">KO<b id="koCount">0</b></div>
+        <div id="livesChip" class="hidden" title="Lives left"><b id="livesText">♥♥♥</b></div>
       </div>
 
       <canvas id="minimap" width="360" height="270" aria-label="Minimap"></canvas>
@@ -132,7 +196,10 @@
         <b id="skillName">Dash</b>
       </button>
 
-      <div id="respawnMsg" class="hidden">Knocked out! Back in <b id="respawnSec">3.5</b>s</div>
+      <div id="respawnMsg" class="hidden">
+        <span id="respawnWait">Knocked out! Back in <b id="respawnSec">3.5</b>s</span>
+        <span id="respawnOut" class="hidden">Out of lives - spectating</span>
+      </div>
       <div id="keyHint">WASD move · Mouse aim · Hold click to attack · Q skill</div>
       <div id="touchHint">Left thumb: move · Right thumb: hold to aim and attack · Tap SKILL</div>
     </div>
@@ -144,13 +211,23 @@
       <div id="bannerSub">Attack!</div>
     </div>
 
-    <!-- Round scoreboard -->
+    <!-- Online round scoreboard -->
     <div id="roundEnd" class="overlay hidden">
       <div class="card">
         <h2 id="reTitle">Round over!</h2>
         <p id="reSub"></p>
         <ol id="reList"></ol>
         <div class="next">Next round starts in <b id="reNext">8</b>s</div>
+      </div>
+    </div>
+
+    <!-- Story / PvE / custom match result -->
+    <div id="matchEnd" class="overlay hidden">
+      <div class="card">
+        <h2 id="meTitle">Stage cleared!</h2>
+        <p id="meSub"></p>
+        <ol id="meList"></ol>
+        <div id="meBtns" class="me-btns"></div>
       </div>
     </div>
 

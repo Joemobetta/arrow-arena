@@ -1,5 +1,6 @@
 // Colyseus client wrapper: join, input sending, room events and connection status.
 import { Client, type Room } from "@colyseus/sdk";
+import type { BotDifficulty, CustomSettings, GameMode } from "./shared/rules";
 
 export type NetStatus = "reconnecting" | "reconnected" | "left" | "failed";
 export type NetEventName =
@@ -12,8 +13,20 @@ export type NetEventName =
   | "reflect"
   | "skill"
   | "respawn"
+  | "pickup"
   | "roundStart"
-  | "roundEnd";
+  | "roundEnd"
+  | "matchEnd";
+
+export interface JoinExtra {
+  mode?: GameMode;
+  /** Story room: 0-based stage index. */
+  stage?: number;
+  /** PvE room: bot count and difficulty. */
+  pve?: { botCount: number; difficulty: BotDifficulty };
+  /** Custom room: full custom settings. */
+  custom?: CustomSettings;
+}
 
 export interface NetHandlers {
   onRoom(room: Room): void;
@@ -31,8 +44,10 @@ const ROOM_EVENTS: NetEventName[] = [
   "reflect",
   "skill",
   "respawn",
+  "pickup",
   "roundStart",
   "roundEnd",
+  "matchEnd",
 ];
 
 export class Net {
@@ -46,8 +61,28 @@ export class Net {
     this.client = new Client(`${proto}//${location.host}`);
   }
 
-  async join(name: string, skin: number, perk: number, weapon: number, skill: number): Promise<Room> {
-    const room = await this.client.joinOrCreate("arena", { name, skin, perk, weapon, skill });
+  /**
+   * Online joins the public arena room. Story, PvE and custom create a fresh room of their own,
+   * so each match keeps the rules its creator picked.
+   */
+  async join(
+    name: string,
+    skin: number,
+    perk: number,
+    weapon: number,
+    skill: number,
+    extra: JoinExtra = {},
+  ): Promise<Room> {
+    const mode: GameMode = extra.mode ?? "online";
+    const opts: Record<string, unknown> = { name, skin, perk, weapon, skill, mode };
+    if (mode === "story") opts.stage = extra.stage ?? 0;
+    if (mode === "pve") {
+      opts.botCount = extra.pve?.botCount;
+      opts.difficulty = extra.pve?.difficulty;
+    }
+    if (mode === "custom") opts.custom = extra.custom;
+    const room =
+      mode === "online" ? await this.client.joinOrCreate("arena", opts) : await this.client.create(mode, opts);
     this.attach(room);
     return room;
   }

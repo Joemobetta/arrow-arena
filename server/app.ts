@@ -15,7 +15,11 @@ export function createGameServer(options: { distDir?: string } = {}) {
   const server = defineServer({
     transport: new WebSocketTransport({}),
     rooms: {
+      // Online public arena (joinOrCreate) plus fresh per-match rooms for story, PvE and custom.
       arena: defineRoom(ArenaRoom),
+      story: defineRoom(ArenaRoom),
+      pve: defineRoom(ArenaRoom),
+      custom: defineRoom(ArenaRoom),
     },
     express: (app) => {
       // Serve the built Vite client when it exists (production / preview).

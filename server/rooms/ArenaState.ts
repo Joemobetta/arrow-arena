@@ -45,6 +45,28 @@ export class PlayerState extends Schema {
   @type("boolean") burning = false;
   /** True for a short moment after a dash (used by the renderer). */
   @type("boolean") dashing = false;
+  /** Stock lives left. -1 = infinite lives. */
+  @type("int16") lives = -1;
+  /** True when stock lives ran out (out of the match, spectating). */
+  @type("boolean") eliminated = false;
+  /** True for the story boss bot. */
+  @type("boolean") boss = false;
+  /** Pickup buffs active on this fighter. */
+  @type("boolean") power = false;
+  @type("boolean") rapid = false;
+  @type("boolean") swift = false;
+}
+
+/** A power-up or health pickup on the map. */
+export class PickupState extends Schema {
+  /** "item" or "health". */
+  @type("string") kind = "item";
+  /** Buff key for item pickups ("power", "rapid", "swift", "guard"). */
+  @type("string") buff = "power";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  /** Seconds left on the ground. */
+  @type("float32") ttl = 0;
 }
 
 export class ProjectileState extends Schema {
@@ -86,7 +108,20 @@ export class ArenaState extends Schema {
   /** Length of the current phase in seconds. */
   @type("float32") phaseTotal = 120;
   @type("uint8") humans = 0;
+  /** "online", "story", "pve" or "custom". Set by the server from the room type. */
+  @type("string") mode = "online";
+  /** One small line that describes the rules of this match. */
+  @type("string") rulesText = "";
+  /** True when the match has infinite time (the clock shows ∞). */
+  @type("boolean") timerInfinite = false;
+  /** Result of a finished non-online match: "win", "lose" or "". */
+  @type("string") result = "";
+  @type("string") endReason = "";
+  /** Story stage name and goal line (empty outside story mode). */
+  @type("string") stageName = "";
+  @type("string") goalText = "";
   @type({ map: PlayerState }) players = new MapSchema<PlayerState>();
   @type({ map: ProjectileState }) projectiles = new MapSchema<ProjectileState>();
   @type({ map: TurretState }) turrets = new MapSchema<TurretState>();
+  @type({ map: PickupState }) pickups = new MapSchema<PickupState>();
 }

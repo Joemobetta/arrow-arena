@@ -10,7 +10,6 @@ import {
   MIN_DRAW_CHARGE,
   PLAYER_RADIUS,
   PLAYER_SPEED,
-  ROUND_MS,
   SKIN_COUNT,
   SPAWN_ANIM_MS,
   SPAWN_PROTECT_MS,
@@ -21,7 +20,7 @@ import {
   desiredBotCount,
   lerp,
 } from "./constants";
-import { PERK_COUNT, hitRadiusFor, maxHpFor, moveSpeedFor, perkOf, respawnMsFor, wrapPerk } from "./perks";
+import { PERK_COUNT, hitRadiusFor, moveSpeedFor, perkOf, respawnMsFor, wrapPerk } from "./perks";
 import { SKILL_COUNT, skillOf, wrapSkill } from "./skills";
 import {
   WEAPON_COUNT,
@@ -33,8 +32,46 @@ import {
 } from "./weapons";
 import { SPAWNS } from "./map";
 import { hasLineOfSight, moveCircle, pointBlocked, raycastStatic, resolveCircle, segmentCircle } from "./physics";
+import {
+  BASE_RULES,
+  BUFFS,
+  BUFF_MS,
+  DIFFICULTY,
+  GUARD_MS,
+  GUARD_SHIELD,
+  HEAL_AMOUNT,
+  HEALTH_EVERY_MS,
+  HEALTH_FIRST_MS,
+  ITEM_EVERY_MS,
+  ITEM_FIRST_MS,
+  MAX_PICKUPS,
+  PICKUP_RADIUS,
+  PICKUP_TTL_MS,
+  POWER_MULT,
+  RAPID_MULT,
+  SWIFT_MULT,
+  maxHpForPlayer,
+  type BuffKey,
+  type MatchRules,
+  type StageGoal,
+} from "./rules";
 
-export type Phase = "playing" | "intermission";
+export type Phase = "playing" | "intermission" | "ended";
+
+/** A power-up orb or health pick-up waiting on the map. */
+export interface SimPickup {
+  id: number;
+  kind: "item" | "health";
+  /** Buff given by an item pickup ("power" for health pickups is unused). */
+  buff: BuffKey;
+  x: number;
+  y: number;
+  /** ms left on the ground. */
+  ttl: number;
+}
+
+/** Time is treated as infinite with this much on the clock (about 24 hours). */
+export const INFINITE_MS = 24 * 3600 * 1000;
 
 export interface InputState {
   mx: number;
@@ -112,6 +149,16 @@ export interface SimPlayer {
   dashVx: number;
   dashVy: number;
   dashIn: number;
+  /** True for a boss bot (more HP, bigger look). */
+  boss: boolean;
+  /** Stock lives left. -1 = infinite lives. 0 = out of the match. */
+  livesLeft: number;
+  /** True when stock lives ran out: stays down and spectates until the match ends. */
+  eliminated: boolean;
+  /** Pickup buff timers in ms. */
+  powerIn: number;
+  rapidIn: number;
+  swiftIn: number;
 }
 
 export interface SimProjectile {
@@ -196,7 +243,9 @@ export type SimEvent =
   | { type: "skill"; id: string; skill: number; x: number; y: number }
   | { type: "respawn"; id: string; x: number; y: number }
   | { type: "roundStart"; round: number }
-  | { type: "roundEnd"; round: number; ranking: RankingRow[]; winnerIds: string[] };
+  | { type: "roundEnd"; round: number; ranking: RankingRow[]; winnerIds: string[] }
+  | { type: "pickup"; player: string; pickup: number; kind: "item" | "health"; buff: BuffKey; x: number; y: number }
+  | { type: "matchEnd"; outcome: "win" | "lose"; reason: "timer" | "lives" | "knockouts" | "boss"; ranking: RankingRow[]; winnerIds: string[] };
 
 const TAU = Math.PI * 2;
 
@@ -274,14 +323,24 @@ export class ArenaSim {
   phase: Phase = "playing";
   round = 0;
   phaseEndsAt = 0;
+  /** Match rules: mode, timer, lives, spawns, bots, difficulty, story goal. */
+  rules: MatchRules;
   players = new Map<string, SimPlayer>();
   projectiles = new Map<number, SimProjectile>();
   turrets = new Map<number, SimTurret>();
+  pickups = new Map<number, SimPickup>();
   events: SimEvent[] = [];
+  /** Result of a finished non-online match: "win", "lose" or "" while playing. */
+  result: "" | "win" | "lose" = "";
+  endReason: "" | "timer" | "lives" | "knockouts" | "boss" = "";
   rng: () => number;
   private nextProjectileId = 1;
   private nextTurretId = 1;
+  private nextPickupId = 1;
+  private nextItemAt = 0;
+  private nextHealthAt = 0;
   private nextBotNum = 1;
+  private storyBotWeaponIdx = 0;
   /** Bots cycle through every perk, weapon and skill from a random start, so a room has a mix. */
   private nextBotPerk: number;
   private nextBotWeapon: number;
@@ -290,13 +349,25 @@ export class ArenaSim {
   private botWeaponsUsed = 0;
   private botSkillsUsed = 0;
 
-  constructor(rng: () => number = Math.random) {
+  constructor(rng: () => number = Math.random, rules: Partial<MatchRules> = {}) {
     this.rng = rng;
+    this.rules = { ...BASE_RULES, ...rules };
     this.nextBotPerk = wrapPerk(Math.floor(this.rng() * PERK_COUNT));
     this.nextBotWeapon = Math.floor(this.rng() * WEAPON_COUNT) % WEAPON_COUNT;
     this.nextBotSkill = Math.floor(this.rng() * SKILL_COUNT) % SKILL_COUNT;
     this.startRound();
     this.events = [];
+  }
+
+  /** Match length in ms; infinite time gets a very large value so the clock never ends it. */
+  private get roundMs(): number {
+    return this.rules.timerSec > 0 ? this.rules.timerSec * 1000 : INFINITE_MS;
+  }
+
+  /** Stock lives a fighter starts with: -1 for infinite lives. */
+  private initialLives(bot: boolean): number {
+    const stock = bot ? this.rules.botLives : this.rules.lives;
+    return stock > 0 ? stock : -1;
   }
 
   // ---------------------------------------------------------------- players
@@ -319,6 +390,7 @@ export class ArenaSim {
     botNum: number,
     x: number,
     y: number,
+    boss = false,
   ): SimPlayer {
     return {
       id,
@@ -328,12 +400,18 @@ export class ArenaSim {
       weapon,
       skill,
       bot,
+      boss,
+      livesLeft: this.initialLives(bot),
+      eliminated: false,
+      powerIn: 0,
+      rapidIn: 0,
+      swiftIn: 0,
       x,
       y,
       aim: 0,
       vx: 0,
       vy: 0,
-      hp: maxHpFor(perk),
+      hp: maxHpForPlayer(perk, boss),
       score: 0,
       damageDealt: 0,
       alive: true,
@@ -397,9 +475,10 @@ export class ArenaSim {
     }
   }
 
-  addBot(): SimPlayer | null {
+  addBot(opts: { boss?: boolean; weapon?: number } = {}): SimPlayer | null {
     const botCount = this.countBots();
     if (botCount >= MAX_BOTS) return null;
+    const boss = Boolean(opts.boss);
     let name = "";
     for (let i = 0; i < BOT_NAMES.length; i++) {
       const candidate = BOT_NAMES[(this.nextBotNum - 1 + i) % BOT_NAMES.length];
@@ -412,14 +491,32 @@ export class ArenaSim {
     if (!name) name = `Scout ${botNum}`;
     const id = `bot-${botNum}`;
     const skin = (botNum * 3 + 1) % SKIN_COUNT;
-    const perk = wrapPerk(this.nextBotPerk + this.botPerksUsed++);
-    const weapon = wrapWeapon(this.nextBotWeapon + this.botWeaponsUsed++);
+    const perk = boss ? 0 : wrapPerk(this.nextBotPerk + this.botPerksUsed++);
+    const fixed = opts.weapon !== undefined ? wrapWeapon(opts.weapon) : null;
+    const weapon = fixed ?? wrapWeapon(this.nextBotWeapon + this.botWeaponsUsed++);
     const skill = wrapSkill(this.nextBotSkill + this.botSkillsUsed++);
     const spawn = this.pickSpawn();
-    const p = this.makePlayer(id, name, skin, perk, weapon, skill, true, botNum, spawn.x, spawn.y);
+    const p = this.makePlayer(id, name, skin, perk, weapon, skill, true, botNum, spawn.x, spawn.y, boss);
     p.aim = this.rng() * TAU;
     this.players.set(id, p);
     return p;
+  }
+
+  /** Add the bots a fixed-bot match asks for (story, PvE and custom rooms). */
+  fillFixedBots(): void {
+    const want = this.rules.botCount;
+    if (want === null) return;
+    if (this.rules.bossWeapon !== null) {
+      const boss = this.addBot({ boss: true, weapon: this.rules.bossWeapon });
+      if (boss) boss.name = "Captain Crag";
+    }
+    const ordinary = Math.max(0, want - (this.rules.bossWeapon !== null ? 1 : 0));
+    let guard = 0;
+    while (this.countBots() - (this.rules.bossWeapon !== null ? 1 : 0) < ordinary && guard++ < 12) {
+      const list = this.rules.botWeapons;
+      const weapon = list.length > 0 ? list[this.storyBotWeaponIdx++ % list.length] : undefined;
+      this.addBot(weapon === undefined ? {} : { weapon });
+    }
   }
 
   removeLastBot(): void {
@@ -442,8 +539,9 @@ export class ArenaSim {
     return n;
   }
 
-  /** Keep the room populated: 4 to 6 bots, about 6 opponents for a solo player. */
+  /** Keep the room populated: 4 to 6 bots, about 6 opponents for a solo player. Fixed-bot matches keep their count. */
   balanceBots(): void {
+    if (this.rules.botCount !== null) return;
     const want = desiredBotCount(this.countHumans());
     let guard = 0;
     while (this.countBots() < want && guard++ < 10) this.addBot();
@@ -493,7 +591,12 @@ export class ArenaSim {
     p.y = y;
     p.vx = 0;
     p.vy = 0;
-    p.hp = maxHpFor(p.perk);
+    p.hp = maxHpForPlayer(p.perk, p.boss);
+    p.livesLeft = this.initialLives(p.bot);
+    p.eliminated = false;
+    p.powerIn = 0;
+    p.rapidIn = 0;
+    p.swiftIn = 0;
     p.score = 0;
     p.damageDealt = 0;
     p.alive = true;
@@ -524,9 +627,14 @@ export class ArenaSim {
   private startRound(): void {
     this.round += 1;
     this.phase = "playing";
-    this.phaseEndsAt = this.time + ROUND_MS;
+    this.phaseEndsAt = this.time + this.roundMs;
+    this.result = "";
+    this.endReason = "";
     this.projectiles.clear();
     this.turrets.clear();
+    this.pickups.clear();
+    this.nextItemAt = this.time + ITEM_FIRST_MS;
+    this.nextHealthAt = this.time + HEALTH_FIRST_MS;
     const spawns = [...SPAWNS].sort(() => this.rng() - 0.5);
     let i = 0;
     for (const p of this.players.values()) {
@@ -557,6 +665,86 @@ export class ArenaSim {
     this.events.push({ type: "roundEnd", round: this.round, ranking, winnerIds });
   }
 
+  /** End a non-online match with a result (story win or lose, PvE and custom match over). */
+  private finishMatch(outcome: "win" | "lose", reason: "timer" | "lives" | "knockouts" | "boss"): void {
+    if (this.phase === "ended") return;
+    this.phase = "ended";
+    this.phaseEndsAt = this.time;
+    this.result = outcome;
+    this.endReason = reason;
+    this.projectiles.clear();
+    this.turrets.clear();
+    this.pickups.clear();
+    for (const p of this.players.values()) {
+      p.drawing = false;
+      p.charge = 0;
+      p.input.draw = false;
+      p.input.mx = 0;
+      p.input.my = 0;
+      p.dashIn = 0;
+      if (p.botState) p.botState.charging = false;
+    }
+    const ranking = this.ranking();
+    const top = ranking.length ? ranking[0].score : 0;
+    const winnerIds = top > 0 ? ranking.filter((r) => r.score === top).map((r) => r.id) : [];
+    this.events.push({ type: "matchEnd", outcome, reason, ranking, winnerIds });
+  }
+
+  /** The clock ran out in a non-online match. */
+  private onTimeUp(): void {
+    const human = this.humanPlayer();
+    if (this.rules.mode === "story" && this.rules.goal) {
+      const g = this.rules.goal;
+      if (g.kind === "survive") {
+        this.finishMatch(human && !human.eliminated ? "win" : "lose", "timer");
+      } else {
+        this.finishMatch("lose", "timer");
+      }
+      return;
+    }
+    const ranking = this.ranking();
+    const top = ranking.length ? ranking[0].score : 0;
+    const humanWon = !!human && top > 0 && human.score === top;
+    this.finishMatch(humanWon ? "win" : "lose", "timer");
+  }
+
+  private humanPlayer(): SimPlayer | null {
+    for (const p of this.players.values()) if (!p.bot) return p;
+    return null;
+  }
+
+  /** Story goals and stock-lives endings, checked after each simulation step. */
+  private checkMatchState(): void {
+    if (this.phase !== "playing" || this.rules.mode === "online") return;
+    const list = [...this.players.values()];
+    if (this.rules.mode === "story" && this.rules.goal) {
+      const human = this.humanPlayer();
+      if (!human) return;
+      const g: StageGoal = this.rules.goal;
+      if (human.eliminated) {
+        this.finishMatch("lose", "lives");
+        return;
+      }
+      if (g.kind === "knockouts" && human.score >= g.count) {
+        this.finishMatch("win", "knockouts");
+        return;
+      }
+      if (g.kind === "boss") {
+        const boss = list.find((p) => p.boss);
+        if (!boss || boss.eliminated) this.finishMatch("win", "boss");
+      }
+      return;
+    }
+    // PvE and custom: with stock lives, the match ends when one fighter is left standing.
+    const stock = this.rules.lives > 0 || this.rules.botLives > 0;
+    if (!stock || list.length < 2) return;
+    const standing = list.filter((p) => !p.eliminated && p.connected);
+    if (standing.length <= 1) {
+      const humanStanding = standing.some((p) => !p.bot);
+      this.finishMatch(humanStanding ? "win" : "lose", "lives");
+    }
+  }
+
   // -------------------------------------------------------------------- step
 
   step(dtMs: number): void {
@@ -564,17 +752,22 @@ export class ArenaSim {
     this.time += dt;
 
     if (this.phase === "playing" && this.time >= this.phaseEndsAt) {
-      this.endRound();
+      if (this.rules.mode === "online") this.endRound();
+      else this.onTimeUp();
     } else if (this.phase === "intermission" && this.time >= this.phaseEndsAt) {
       this.startRound();
     }
 
-    for (const p of this.players.values()) {
-      if (p.bot) this.updateBot(p, dt);
-      this.updatePlayer(p, dt);
+    if (this.phase !== "ended") {
+      for (const p of this.players.values()) {
+        if (p.bot) this.updateBot(p, dt);
+        this.updatePlayer(p, dt);
+      }
+      this.updateTurrets(dt);
+      this.updateProjectiles(dt);
+      this.updatePickups(dt);
+      this.checkMatchState();
     }
-    this.updateTurrets(dt);
-    this.updateProjectiles(dt);
   }
 
   private updatePlayer(p: SimPlayer, dt: number): void {
@@ -591,6 +784,8 @@ export class ArenaSim {
     if (!p.alive) {
       p.vx = 0;
       p.vy = 0;
+      // Out of stock lives: stay down and spectate until the match ends.
+      if (p.eliminated) return;
       p.respawnIn -= dt;
       if (p.connected && p.respawnIn <= 0) this.respawn(p);
       return;
@@ -611,6 +806,9 @@ export class ArenaSim {
     }
     if (p.reflectIn > 0) p.reflectIn = Math.max(0, p.reflectIn - dt);
     if (p.invulnIn > 0) p.invulnIn = Math.max(0, p.invulnIn - dt);
+    if (p.powerIn > 0) p.powerIn = Math.max(0, p.powerIn - dt);
+    if (p.rapidIn > 0) p.rapidIn = Math.max(0, p.rapidIn - dt);
+    if (p.swiftIn > 0) p.swiftIn = Math.max(0, p.swiftIn - dt);
     if (p.slowIn > 0) p.slowIn = Math.max(0, p.slowIn - dt);
     if (p.stunIn > 0) {
       p.stunIn = Math.max(0, p.stunIn - dt);
@@ -692,7 +890,8 @@ export class ArenaSim {
       p.x = pos.x;
       p.y = pos.y;
     } else if (!stunned) {
-      const speed = PLAYER_SPEED * moveSpeedFor(p.perk) * (p.drawing && isCharge(def) ? DRAW_SLOW : 1) * (frozen ? 0.55 : 1);
+      const speed =
+        PLAYER_SPEED * moveSpeedFor(p.perk) * (p.drawing && isCharge(def) ? DRAW_SLOW : 1) * (frozen ? 0.55 : 1) * (p.swiftIn > 0 ? SWIFT_MULT : 1);
       const pos = moveCircle(p.x, p.y, PLAYER_RADIUS, (mx * speed * dt) / 1000, (my * speed * dt) / 1000);
       p.x = pos.x;
       p.y = pos.y;
@@ -709,7 +908,10 @@ export class ArenaSim {
     p.vx = 0;
     p.vy = 0;
     p.alive = true;
-    p.hp = maxHpFor(p.perk);
+    p.hp = maxHpForPlayer(p.perk, p.boss);
+    p.powerIn = 0;
+    p.rapidIn = 0;
+    p.swiftIn = 0;
     p.charge = 0;
     p.drawing = false;
     p.cooldown = 0;
@@ -789,7 +991,7 @@ export class ArenaSim {
         victim.y = pos.y;
       }
       if (attacker && !self && opts.lifesteal && opts.lifesteal > 0) {
-        attacker.hp = Math.min(maxHpFor(attacker.perk), attacker.hp + dmg * opts.lifesteal);
+        attacker.hp = Math.min(maxHpForPlayer(attacker.perk, attacker.boss), attacker.hp + dmg * opts.lifesteal);
       }
     }
 
@@ -811,6 +1013,18 @@ export class ArenaSim {
       victim.input = emptyInput(victim.input.skillSeq);
       if (victim.botState) victim.botState.charging = false;
       if (attacker && attacker.id !== victim.id) attacker.score += 1;
+      // Stock lives: one life is gone. At zero the fighter is out for the rest of the match.
+      if (victim.livesLeft > 0) {
+        victim.livesLeft -= 1;
+        if (victim.livesLeft <= 0) {
+          victim.livesLeft = 0;
+          victim.eliminated = true;
+          victim.respawnIn = 0;
+          victim.powerIn = 0;
+          victim.rapidIn = 0;
+          victim.swiftIn = 0;
+        }
+      }
     }
 
     const total = absorbed + dmg;
@@ -919,7 +1133,8 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const c = clamp(charge, 0, 1);
     const charged = isCharge(def);
-    const dmg = charged ? lerp(def.minDamage, def.damage, c) : def.damage;
+    const power = p.powerIn > 0 ? POWER_MULT : 1;
+    const dmg = (charged ? lerp(def.minDamage, def.damage, c) : def.damage) * power;
     const speed = def.speed * (charged ? lerp(0.62, 1, c) : 1);
     const range = def.range * (charged ? lerp(0.55, 1, c) : 1) * (charged ? perkOf(p.perk).range : 1);
     const pellets = Math.max(1, Math.floor(def.pellets));
@@ -978,7 +1193,7 @@ export class ArenaSim {
         childCount: def.childCount,
       });
     }
-    p.cooldown = def.cooldownMs;
+    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? RAPID_MULT : 1);
     this.events.push({
       type: "shot",
       owner: p.id,
@@ -998,7 +1213,8 @@ export class ArenaSim {
     const def = weaponOf(p.weapon);
     const arc = def.meleeArc;
     const range = def.meleeRange;
-    p.cooldown = def.cooldownMs;
+    const power = p.powerIn > 0 ? POWER_MULT : 1;
+    p.cooldown = def.cooldownMs * (p.rapidIn > 0 ? RAPID_MULT : 1);
     this.events.push({
       type: "swing",
       owner: p.id,
@@ -1022,7 +1238,7 @@ export class ArenaSim {
       const grace = d > 1 ? Math.min(1.2, Math.asin(Math.min(1, (PLAYER_RADIUS * 0.8) / d))) : Math.PI;
       if (da > arc / 2 + grace) continue;
       if (!hasLineOfSight(p.x, p.y, v.x, v.y)) continue;
-      this.dealDamage(v, p.id, def.damage, {
+      this.dealDamage(v, p.id, def.damage * power, {
         fromX: p.x,
         fromY: p.y,
         hkx: v.x - Math.cos(p.aim) * 10,
@@ -1556,7 +1772,7 @@ export class ArenaSim {
         break;
       }
       case "heal": {
-        p.hp = Math.min(maxHpFor(p.perk), p.hp + sk.heal);
+        p.hp = Math.min(maxHpForPlayer(p.perk, p.boss), p.hp + sk.heal);
         break;
       }
       case "turret": {
@@ -1598,6 +1814,77 @@ export class ArenaSim {
     this.events.push({ type: "skill", id: p.id, skill: p.skill, x: p.x, y: p.y });
   }
 
+  // ------------------------------------------------------------------ pickups
+
+  private randomPickupSpot(): { x: number; y: number } {
+    for (let i = 0; i < 40; i++) {
+      const x = 80 + this.rng() * (WORLD_W - 160);
+      const y = 80 + this.rng() * (WORLD_H - 160);
+      if (!pointBlocked(x, y, PICKUP_RADIUS + 8)) return { x, y };
+    }
+    return { x: WORLD_W / 2, y: WORLD_H / 2 };
+  }
+
+  private spawnPickup(kind: "item" | "health"): SimPickup {
+    const spot = this.randomPickupSpot();
+    const buff: BuffKey = kind === "health" ? "power" : BUFFS[Math.floor(this.rng() * BUFFS.length) % BUFFS.length];
+    const pk: SimPickup = { id: this.nextPickupId++, kind, buff, x: spot.x, y: spot.y, ttl: PICKUP_TTL_MS };
+    this.pickups.set(pk.id, pk);
+    return pk;
+  }
+
+  /** Drop power-ups and health on a timer when the rules allow it, and let fighters pick them up. */
+  private updatePickups(dt: number): void {
+    if (this.phase !== "playing") return;
+    if (this.rules.spawnItems && this.time >= this.nextItemAt) {
+      this.nextItemAt = this.time + ITEM_EVERY_MS;
+      let items = 0;
+      for (const pk of this.pickups.values()) if (pk.kind === "item") items++;
+      if (items < MAX_PICKUPS) this.spawnPickup("item");
+    }
+    if (this.rules.spawnHealth && this.time >= this.nextHealthAt) {
+      this.nextHealthAt = this.time + HEALTH_EVERY_MS;
+      let health = 0;
+      for (const pk of this.pickups.values()) if (pk.kind === "health") health++;
+      if (health < MAX_PICKUPS) this.spawnPickup("health");
+    }
+    for (const pk of [...this.pickups.values()]) {
+      pk.ttl -= dt;
+      if (pk.ttl <= 0) {
+        this.pickups.delete(pk.id);
+        continue;
+      }
+      for (const p of this.players.values()) {
+        if (!p.alive || !p.connected || p.eliminated) continue;
+        if (Math.hypot(p.x - pk.x, p.y - pk.y) > PLAYER_RADIUS + PICKUP_RADIUS + 4) continue;
+        if (pk.kind === "health") {
+          const full = maxHpForPlayer(p.perk, p.boss);
+          if (p.hp >= full - 0.5) continue;
+          p.hp = Math.min(full, p.hp + HEAL_AMOUNT);
+        } else {
+          switch (pk.buff) {
+            case "power":
+              p.powerIn = BUFF_MS;
+              break;
+            case "rapid":
+              p.rapidIn = BUFF_MS;
+              break;
+            case "swift":
+              p.swiftIn = BUFF_MS;
+              break;
+            case "guard":
+              p.shieldHp = Math.max(p.shieldHp, GUARD_SHIELD);
+              p.shieldIn = Math.max(p.shieldIn, GUARD_MS);
+              break;
+          }
+        }
+        this.pickups.delete(pk.id);
+        this.events.push({ type: "pickup", player: p.id, pickup: pk.id, kind: pk.kind, buff: pk.buff, x: pk.x, y: pk.y });
+        break;
+      }
+    }
+  }
+
   // -------------------------------------------------------------------- bots
 
   private updateBot(bot: SimPlayer, dt: number): void {
@@ -1614,7 +1901,8 @@ export class ArenaSim {
     const lob = def.gravity > 0;
     const perk = perkOf(bot.perk);
     const reach = melee ? def.meleeRange + PLAYER_RADIUS : def.range * (charge ? perk.range : 1);
-    const maxHp = maxHpFor(bot.perk);
+    const maxHp = maxHpForPlayer(bot.perk, bot.boss);
+    const diff = DIFFICULTY[this.rules.difficulty];
 
     b.thinkIn -= dt;
     b.strafeIn -= dt;
@@ -1624,7 +1912,7 @@ export class ArenaSim {
 
     // ---- pick a target now and then
     if (b.thinkIn <= 0) {
-      b.thinkIn = 320 + this.rng() * 480;
+      b.thinkIn = (320 + this.rng() * 480) * diff.think;
       let best: SimPlayer | null = null;
       let bestScore = Infinity;
       for (const p of this.players.values()) {
@@ -1685,7 +1973,7 @@ export class ArenaSim {
           want = !!target && Math.hypot(target.x - bot.x, target.y - bot.y) < 560 && hasLineOfSight(bot.x, bot.y, target.x, target.y);
           break;
       }
-      if (want) bot.input.skillSeq += 1;
+      if (want && (diff.skill >= 1 || this.rng() < diff.skill)) bot.input.skillSeq += 1;
     }
 
     // ---- movement
@@ -1730,7 +2018,7 @@ export class ArenaSim {
       // ---- aim with a little human error and a little lead
       if (b.aimErrIn <= 0) {
         b.aimErrIn = 380 + this.rng() * 520;
-        b.aimErr = (this.rng() * 2 - 1) * (melee || def.kind === "flame" ? 0.05 : 0.07);
+        b.aimErr = (this.rng() * 2 - 1) * (melee || def.kind === "flame" ? 0.05 : 0.07) * diff.aim;
       }
       if (lob) {
         const flight = Math.min(1.4, dist / Math.max(200, def.speed));
@@ -1795,7 +2083,7 @@ export class ArenaSim {
             b.releaseIn -= dt;
             if (b.releaseIn <= 0) {
               b.charging = false;
-              b.dryIn = 450 + this.rng() * 800 + dist * 0.5;
+              b.dryIn = (450 + this.rng() * 800 + dist * 0.5) * diff.dry;
             } else {
               shouldDraw = true;
             }
@@ -1805,7 +2093,7 @@ export class ArenaSim {
           b.releaseIn -= dt;
           if (b.releaseIn <= 0) {
             b.charging = false;
-            b.dryIn = 600 + this.rng() * 700;
+            b.dryIn = (600 + this.rng() * 700) * diff.dry;
           } else {
             shouldDraw = true;
           }
@@ -1817,7 +2105,7 @@ export class ArenaSim {
           else {
             shouldDraw = true;
             // Short natural pauses between bursts.
-            if (this.rng() < (dt / 1000) * 0.45) b.dryIn = 160 + this.rng() * 320;
+            if (this.rng() < (dt / 1000) * 0.45) b.dryIn = (160 + this.rng() * 320) * diff.dry;
           }
         }
       }
@@ -1825,7 +2113,7 @@ export class ArenaSim {
       b.releaseIn -= dt;
       if (b.releaseIn <= 0) {
         b.charging = false;
-        b.dryIn = 700 + this.rng() * 800;
+        b.dryIn = (700 + this.rng() * 800) * diff.dry;
       } else {
         shouldDraw = !melee;
       }
